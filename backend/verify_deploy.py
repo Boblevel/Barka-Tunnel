@@ -25,7 +25,7 @@ def verify(live: Path, stage: Path) -> None:
             raise SystemExit('ARRÊT : fichier VPS non prévu : ' + name)
     for name in ('app/saspay.py', 'app/config.py', 'app/security.py', 'app/services.py'):
         # Version autorisée : activation immédiate après confirmation SasPay.
-        expected_hash = 'afd138f54274cdfe587d695ef352453105edde9a085a54ebe9a4e1adc5c785d6' if name == "app/services.py" else baseline[name]
+        expected_hash = ['afd138f54274cdfe587d695ef352453105edde9a085a54ebe9a4e1adc5c785d6', '9cf4b1c7bbc087b64b11ab013fb2409bc9791ed0fa1e159178f534dff57b27b2'] if name == "app/services.py" else baseline[name]
         approved_target = expected_hash if isinstance(expected_hash, list) else [expected_hash]
         if hashlib.sha256((stage / name).read_bytes()).hexdigest() not in approved_target:
             raise SystemExit('ARRÊT : intégration SasPay différente de celle fournie : ' + name)

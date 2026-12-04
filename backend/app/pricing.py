@@ -90,10 +90,16 @@ def create_subscription_quote(device_id, plan_id, expected_amount=None):
     now = int(time.time())
     reference = f'BT-{now}-{uuid.uuid4().hex[:10].upper()}'
     with transaction() as cx:
+        from .payment_gateway import require_enabled, reserve
+        provider = require_enabled(cx)
+        existing = cx.execute("SELECT 1 FROM payments WHERE device_id=? AND plan_id=? AND status IN ('creating','pending') AND (payment_provider='alphapay' OR ?='alphapay')", (device_id, plan_id, provider)).fetchone()
+        if existing:
+            raise HTTPException(409, 'Un paiement est déjà en cours. Vérifiez sa confirmation.')
         amount = get_catalog(cx)['prices'][plan_id]
         check_expected_amount(amount, expected_amount)
         cx.execute("""INSERT INTO payments(reference,device_id,plan_id,amount,currency,status,created_at,updated_at)
                       VALUES(?,?,?,?,'XOF','creating',?,?)""", (reference,device_id,plan_id,amount,now,now))
+        reserve(cx, reference, provider)
     return reference, amount
 
 

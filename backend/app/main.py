@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -38,6 +39,7 @@ from .request_protection import protect_request
 from .config import settings
 from .db import connect, init_db, transaction
 from .saspay import SasPayError, create_payment, get_payment
+from . import payment_gateway as gateway
 from .models import (
     AccessResponse,
     ActivationRequest,
@@ -129,7 +131,15 @@ from .vpn_profiles import (
 async def lifespan(_: FastAPI):
     settings.validate_runtime()
     init_db()
-    yield
+    task = asyncio.create_task(gateway.reconcile_worker())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -154,6 +164,7 @@ async def response_security_headers(request: Request, call_next):
 from .reseller_purchases import router as reseller_purchase_router
 app.include_router(reseller_purchase_router)
 app.include_router(pricing_router)
+app.include_router(gateway.router)
 from .vpn_drafts import router as vpn_drafts_router
 app.include_router(vpn_drafts_router)
 from .apk_release import router as apk_release_router
@@ -241,6 +252,7 @@ def trial_start(body: DeviceRequest):
 
 @app.post("/v1/payments/start", response_model=PaymentStartResponse)
 async def payment_start(body: PaymentStartRequest):
+    gateway.require_enabled()
     plan = get_plan(body.plan_id)
     if not plan:
         raise HTTPException(status_code=400, detail="Offre inconnue")
@@ -259,7 +271,9 @@ async def payment_start(body: PaymentStartRequest):
     reference, quoted_amount = create_subscription_quote(body.device_id, body.plan_id, body.expected_amount)
 
     try:
-        provider = await create_payment(
+        payment = gateway.by_reference(reference)
+        creator = gateway.create_payment if gateway.is_alpha(payment) else create_payment
+        provider = await creator(
             amount=quoted_amount,
             currency=plan["currency"],
             description=f"Barka Tunnel — {plan['label']}",
@@ -298,10 +312,10 @@ async def payment_status(body: PaymentStatusRequest):
 
     current_status = payment["status"]
 
-    if current_status == "pending" and body.sync_provider and settings.payment_ready:
+    if current_status == "pending" and body.sync_provider and (settings.payment_ready or gateway.is_alpha(payment)):
         provider_lookup = payment["provider_payment_id"] or payment["reference"]
         try:
-            remote = await get_payment(str(provider_lookup))
+            remote = await gateway.get_payment(payment) if gateway.is_alpha(payment) else await get_payment(str(provider_lookup))
             remote_status = str(remote.get("status", "")).upper()
             if remote_status == "PAID":
                 mark_payment_paid(payment["reference"])
@@ -382,6 +396,8 @@ def admin_vpn_profile_upsert(body: AdminVpnProfileUpsert):
 async def _reconcile_saspay_pending() -> dict[str, int]:
     checked = paid = failed = 0
     for payment in pending_payments_for_reconciliation(limit=50):
+        if gateway.is_alpha(payment):
+            continue
         provider_id = payment["provider_payment_id"]
         if not provider_id:
             continue

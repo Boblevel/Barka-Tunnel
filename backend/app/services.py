@@ -462,7 +462,7 @@ def pending_payments_for_reconciliation(
         return cx.execute(
             """
             SELECT * FROM payments
-            WHERE status='pending'
+            WHERE status='pending' AND payment_provider='saspay'
               AND provider_payment_id IS NOT NULL
               AND created_at>=?
             ORDER BY created_at DESC
@@ -581,7 +581,7 @@ def mark_payment_paid(reference: str) -> str:
 def mark_payment_failed(reference: str) -> None:
     with transaction() as cx:
         cx.execute(
-            "UPDATE payments SET status='failed', updated_at=? WHERE reference=? AND (plan_id NOT LIKE 'reseller_%' OR status!='paid')",
+            "UPDATE payments SET status='failed', updated_at=? WHERE reference=? AND (plan_id NOT LIKE 'reseller_%' OR status!='paid') AND (payment_provider!='alphapay' OR status!='paid')",
             (now_ts(), reference),
         )
 

@@ -11,6 +11,7 @@ from pydantic import Field
 from .models import DeviceRequest
 from .db import connect, transaction
 from . import services, saspay, resellers
+from . import payment_gateway as gateway
 from .reseller_audit import record_event
 from .reseller_access import settle_reseller_pauses
 from .pricing import get_catalog, check_expected_amount
@@ -123,10 +124,12 @@ def restore(body: RestoreRequest, response: Response):
 @router.post('/start')
 async def start(body: StartRequest, response: Response):
     response.headers['Cache-Control']='no-store'
+    gateway.require_enabled()
     services.ensure_device(body.device_id)
     owner=key_hash(body.owner_key)
     created=False
     with transaction() as cx:
+        selected = gateway.require_enabled(cx)
         existing=cx.execute('''SELECT p.* FROM reseller_purchases r JOIN payments p ON p.reference=r.reference
                                WHERE r.owner_hash=? AND r.request_id=?''',(owner,body.request_id)).fetchone()
         if existing:
@@ -146,10 +149,12 @@ async def start(body: StartRequest, response: Response):
             now=services.now_ts();reference='BTR-'+uuid.uuid4().hex
             cx.execute("INSERT INTO payments(reference,device_id,plan_id,amount,currency,status,created_at,updated_at) VALUES(?,?,?,?,'XOF','creating',?,?)",(reference,body.device_id,'reseller_'+str(body.months)+'m',amount,now,now))
             cx.execute('INSERT INTO reseller_purchases(reference,owner_hash,request_id,months,reseller_id) VALUES(?,?,?,?,?)',(reference,owner,body.request_id,body.months,bound['id'] if bound else None))
+            gateway.reserve(cx, reference, selected)
             created=True
     if created:
         try:
-            provider=await saspay.create_payment(amount=amount,currency='XOF',description=f'Barka Tunnel — Sous-panel {body.months} mois',external_reference=reference)
+            creator = gateway.create_payment if selected == 'alphapay' else saspay.create_payment
+            provider=await creator(amount=amount,currency='XOF',description=f'Barka Tunnel — Sous-panel {body.months} mois',external_reference=reference)
             from urllib.parse import urlsplit
             url=str(provider['checkout_url']); parsed=urlsplit(url)
             if parsed.scheme!='https' or not parsed.hostname:raise saspay.SasPayError('Lien de paiement invalide')
@@ -188,10 +193,10 @@ async def status(body: StatusRequest,response: Response):
     result=payment_result(body.payment_reference,owner)
     if result['status']=='pending':
         cx=connect()
-        try:row=cx.execute('SELECT provider_payment_id FROM payments WHERE reference=?',(body.payment_reference,)).fetchone()
+        try:row=cx.execute('SELECT * FROM payments WHERE reference=?',(body.payment_reference,)).fetchone()
         finally:cx.close()
         try:
-            remote=await saspay.get_payment(row['provider_payment_id'])
+            remote=await gateway.get_payment(row) if gateway.is_alpha(row) else await saspay.get_payment(row['provider_payment_id'])
             state=str(remote.get('status','')).upper()
             if state=='PAID':services.mark_payment_paid(body.payment_reference)
             elif state in {'CANCELLED','EXPIRED'}:services.mark_payment_failed(body.payment_reference)
@@ -210,15 +215,15 @@ async def cancel(body: StatusRequest, response: Response):
         return result
     cx = connect()
     try:
-        row = cx.execute('SELECT provider_payment_id FROM payments WHERE reference=?',
+        row = cx.execute('SELECT * FROM payments WHERE reference=?',
                          (body.payment_reference,)).fetchone()
     finally:
         cx.close()
     try:
-        remote = await saspay.get_payment(row['provider_payment_id'])
+        remote = await gateway.get_payment(row) if gateway.is_alpha(row) else await saspay.get_payment(row['provider_payment_id'])
         state = str(remote.get('status', '')).upper()
         if state == 'PENDING':
-            remote = await cancel_checkout(row['provider_payment_id'])
+            remote = await gateway.cancel_payment(row) if gateway.is_alpha(row) else await cancel_checkout(row['provider_payment_id'])
             state = str(remote.get('status', '')).upper()
         if state == 'PAID':
             services.mark_payment_paid(body.payment_reference)
