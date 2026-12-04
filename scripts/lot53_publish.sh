@@ -22,15 +22,17 @@ opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$priv
 host="$BARKA_VPS_USER@$BARKA_VPS_HOST"
 remote="$(ssh "${opts[@]}" -p "$port" "$host" 'umask 077; mktemp -d /tmp/barka-apk-lot53.XXXXXXXX')"
 [[ "$remote" =~ ^/tmp/barka-apk-lot53\.[A-Za-z0-9]{8}$ ]]
-scp "${opts[@]}" -P "$port" BarkaTunnel-release.apk scripts/lot49_install_apk.py scripts/lot53_install_backend.py scripts/lot53_backend_patch.json "$host:$remote/"
+scp "${opts[@]}" -P "$port" BarkaTunnel-release.apk scripts/lot49_install_apk.py scripts/lot54_download.py scripts/lot53_install_backend.py scripts/lot53_backend_patch.json "$host:$remote/"
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot53_install_backend.py' '$remote/lot53_backend_patch.json'"
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk' '$expected'"
+ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot54_download.py'"
 url="https://api.rhaffservice.com/downloads/BarkaTunnel.apk?build=$GITHUB_SHA"
 curl --fail --silent --show-error --location --retry 2 --retry-delay 3 \
   --connect-timeout 30 --max-time 600 --max-filesize 134217728 \
+  --write-out 'Téléchargement public : HTTP=%{http_code} ; débit=%{speed_download} octets/s ; durée=%{time_total}s\n' \
   "$url" --output "$private/public.apk"
 test "$(sha256sum "$private/public.apk" | cut -d ' ' -f 1)" = "$expected"
-ssh "${opts[@]}" -p "$port" "$host" "rm -f '$remote/lot53_install_backend.py' '$remote/lot53_backend_patch.json' '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk'; rmdir '$remote'" || true
+ssh "${opts[@]}" -p "$port" "$host" "rm -f '$remote/lot54_download.py' '$remote/lot53_install_backend.py' '$remote/lot53_backend_patch.json' '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk'; rmdir '$remote'" || true
 printf 'APK publié et téléchargement public vérifié : %s\nSHA256=%s\n' "$url" "$expected"
 printf '%s\n' "$url" > BarkaTunnel-VPS.txt
 printf '%s\n' "$GITHUB_SHA" >> BarkaTunnel-VPS.txt

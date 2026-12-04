@@ -89,12 +89,13 @@ def list_activation_codes(limit: int | None = 100, reseller_id: int | None = Non
     return result
 
 
-def revoke_activation_code(code: str) -> tuple[bool, str]:
+def revoke_activation_code(code: str, reseller_id: int | None = None) -> tuple[bool, str]:
     hashed = code_hash(code)
     with transaction() as cx:
         row = cx.execute(
-            "SELECT id, status, redeemed_device_id FROM activation_codes WHERE code_hash=? AND deleted_at IS NULL",
-            (hashed,),
+            "SELECT id, status, redeemed_device_id FROM activation_codes WHERE code_hash=? AND deleted_at IS NULL"
+            + (" AND created_by_reseller_id=?" if reseller_id is not None else ""),
+            (hashed, reseller_id) if reseller_id is not None else (hashed,),
         ).fetchone()
         if not row:
             return False, "Code introuvable."
@@ -112,12 +113,13 @@ def revoke_activation_code(code: str) -> tuple[bool, str]:
     return True, "Accès désactivé. Les profils opérateurs de cet appareil sont gelés."
 
 
-def reactivate_activation_code(code: str) -> tuple[bool, str]:
+def reactivate_activation_code(code: str, reseller_id: int | None = None) -> tuple[bool, str]:
     hashed = code_hash(code)
     with transaction() as cx:
         row = cx.execute(
-            "SELECT id, status, redeemed_device_id FROM activation_codes WHERE code_hash=? AND deleted_at IS NULL",
-            (hashed,),
+            "SELECT id, status, redeemed_device_id FROM activation_codes WHERE code_hash=? AND deleted_at IS NULL"
+            + (" AND created_by_reseller_id=?" if reseller_id is not None else ""),
+            (hashed, reseller_id) if reseller_id is not None else (hashed,),
         ).fetchone()
         if not row:
             return False, "Code introuvable."

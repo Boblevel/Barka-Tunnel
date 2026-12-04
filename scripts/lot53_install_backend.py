@@ -12,7 +12,7 @@ import subprocess
 import sys
 import tempfile
 
-FILES = {'admin_ops.py', 'admin_panel.py', 'models.py', 'pricing.py', 'reseller_purchases.py', 'resellers.py'}
+FILES = {'admin_ops.py', 'admin_panel.py', 'models.py', 'pricing.py', 'reseller_purchases.py', 'resellers.py', 'main.py', 'reseller_panel.py'}
 ROOT = Path('/opt/Barka-Tunnel/backend')
 
 

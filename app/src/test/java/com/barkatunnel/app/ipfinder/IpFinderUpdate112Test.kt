@@ -158,6 +158,17 @@ class IpFinderUpdate112Test {
             assertEquals("10.161.1.2",result.text.toString())
             assertEquals(View.GONE,button.visibility)
             assertEquals(androidx.core.content.ContextCompat.getColor(activity,R.color.barka_green),result.currentTextColor)
+            for (second in 79..90) {
+                val ip="100.$second.1.2"
+                val updated=link(ip);manager.setLinkProperties(network,updated)
+                manager.networkCallbacks.forEach { it.onLinkPropertiesChanged(network,updated) }
+                shadowOf(android.os.Looper.getMainLooper()).idle()
+                assertEquals(ip,result.text.toString())
+                val compatible=second in 80..89
+                assertEquals(ip,if(compatible) View.GONE else View.VISIBLE,button.visibility)
+                assertEquals(ip,androidx.core.content.ContextCompat.getColor(activity,
+                    if(compatible) R.color.barka_green else R.color.barka_red),result.currentTextColor)
+            }
             val bad=link("10.155.10.161");manager.setLinkProperties(network,bad)
             manager.networkCallbacks.forEach {it.onLinkPropertiesChanged(network,bad)}
             shadowOf(android.os.Looper.getMainLooper()).idle()

@@ -754,6 +754,18 @@ def reseller_code_delete(
     return AdminCodeRevokeResponse(success=success, message=message)
 
 
+@app.post("/v1/reseller/codes/revoke", response_model=AdminCodeRevokeResponse)
+def reseller_code_revoke(body: AdminCodeRevokeRequest, account: dict = Depends(require_reseller)):
+    success, message = revoke_activation_code(body.code, reseller_id=int(account["id"]))
+    return AdminCodeRevokeResponse(success=success, message=message)
+
+
+@app.post("/v1/reseller/codes/reactivate", response_model=AdminCodeRevokeResponse)
+def reseller_code_reactivate(body: AdminCodeRevokeRequest, account: dict = Depends(require_reseller)):
+    success, message = reactivate_activation_code(body.code, reseller_id=int(account["id"]))
+    return AdminCodeRevokeResponse(success=success, message=message)
+
+
 @app.post("/v1/admin/codes/filter-preview", dependencies=[Depends(require_admin)])
 def admin_filter_preview(body: FilterRequest):
     return filtered_codes(body)

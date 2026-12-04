@@ -307,6 +307,8 @@ class SubscriptionActivity : AppCompatActivity() {
         val enabled = PricingStore.read(this).subscriptionPaymentsEnabled ||
             PendingPaymentStore.reference(this) != null || PendingPaymentStore.confirmedCode(this) != null
         payButton.isEnabled = enabled
+        findViewById<android.view.View>(R.id.paymentsPausedNotice).visibility = if (enabled) android.view.View.GONE else android.view.View.VISIBLE
+        payButton.visibility = if (enabled) android.view.View.VISIBLE else android.view.View.GONE
         payButton.setText(if (enabled) R.string.subscription_pay else R.string.payments_paused)
         val pendingPlan = PendingPaymentStore.planId(this)
         displayedPrices = PricingStore.read(this).prices.toMutableMap().apply {

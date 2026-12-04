@@ -54,9 +54,15 @@ class PricingTest {
         val c=Robolectric.buildActivity(SubscriptionActivity::class.java).setup()
         try {
             assertFalse(c.get().findViewById<View>(R.id.payButton).isEnabled)
+            assertEquals(View.GONE, c.get().findViewById<View>(R.id.payButton).visibility)
+            val notice = c.get().findViewById<TextView>(R.id.paymentsPausedNotice)
+            assertEquals(View.VISIBLE, notice.visibility)
+            assertEquals(android.graphics.Color.rgb(224, 0, 0), notice.currentTextColor)
             PricingStore.save(context,catalog(2).put("subscription_payments_enabled",true))
             shadowOf(Looper.getMainLooper()).idle()
             assertTrue(c.get().findViewById<View>(R.id.payButton).isEnabled)
+            assertEquals(View.VISIBLE, c.get().findViewById<View>(R.id.payButton).visibility)
+            assertEquals(View.GONE, c.get().findViewById<View>(R.id.paymentsPausedNotice).visibility)
         } finally {c.pause().stop().destroy()}
     }
     @Test fun disablingNewPaymentsPreservesPendingCheckout() {
@@ -66,6 +72,8 @@ class PricingTest {
         try {
             settle(c.get(),"checkingPayment")
             assertTrue(c.get().findViewById<View>(R.id.payButton).isEnabled)
+            assertEquals(View.VISIBLE, c.get().findViewById<View>(R.id.payButton).visibility)
+            assertEquals(View.GONE, c.get().findViewById<View>(R.id.paymentsPausedNotice).visibility)
             assertEquals("BT-existing",PendingPaymentStore.reference(context))
         } finally {c.pause().stop().destroy()}
     }
@@ -75,9 +83,15 @@ class PricingTest {
         try {
             settle(c.get(),"busy")
             assertFalse(c.get().findViewById<View>(R.id.resellerPay).isEnabled)
+            assertEquals(View.GONE, c.get().findViewById<View>(R.id.resellerPay).visibility)
+            val notice = c.get().findViewById<TextView>(R.id.paymentsPausedNotice)
+            assertEquals(View.VISIBLE, notice.visibility)
+            assertEquals(android.graphics.Color.rgb(224, 0, 0), notice.currentTextColor)
             PricingStore.save(context,catalog(2).put("reseller_payments_enabled",true))
             shadowOf(Looper.getMainLooper()).idle()
             assertTrue(c.get().findViewById<View>(R.id.resellerPay).isEnabled)
+            assertEquals(View.VISIBLE, c.get().findViewById<View>(R.id.resellerPay).visibility)
+            assertEquals(View.GONE, c.get().findViewById<View>(R.id.paymentsPausedNotice).visibility)
         } finally {c.pause().stop().destroy()}
     }
     @Test fun paymentSwitchesHaveIndependentBackwardCompatibleDefaults() {

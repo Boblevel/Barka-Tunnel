@@ -171,6 +171,8 @@
 
 
 
+            <include layout="@layout/payments_paused_notice" />
+
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/payButton"
                 android:layout_width="match_parent"

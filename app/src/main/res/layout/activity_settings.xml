@@ -243,7 +243,7 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/vpnSpeedButton" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:minHeight="76dp" android:layout_marginTop="12dp" android:gravity="start|center_vertical"
-                android:padding="16dp" android:text="@string/vpn_speed_title" android:textAllCaps="false"
+                android:padding="16dp" android:text="@string/vpn_speed_title" android:textAllCaps="true"
                 android:textColor="@color/barka_text" android:textSize="16sp" android:textStyle="bold"
                 app:backgroundTint="@color/barka_card" app:cornerRadius="20dp" app:icon="@drawable/settings_tile_vpn_speed"
                 app:iconGravity="start" app:iconSize="44dp" app:iconPadding="12dp" app:iconTint="@null"

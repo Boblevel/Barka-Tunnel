@@ -1,0 +1,24 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
+const src=fs.readFileSync(__dirname+'/../app/admin_panel.py','utf8');
+new vm.Script(src.split('<script>')[1].split('</script>')[0]);
+const initial=src.split('<div id="stats"')[1].split('<div id="statsLoading"')[0];
+assert.equal((initial.match(/class="stat"/g)||[]).length,8);
+assert.equal((initial.match(/<b>—<\/b>/g)||[]).length,8);
+const fields={};const $=id=>fields[id]??={innerHTML:id==='stats'?initial:'',textContent:'',attrs:{},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]}};
+const pending=[];let reloads=0,alerts=0,page='dashboard';
+const button=$('refresh');
+const ctx=vm.createContext({$,esc:String,api:()=>new Promise((resolve,reject)=>pending.push({resolve,reject})),pricingBusy:false,vpnBusy:false,loadSupport:async()=>{},alert:()=>alerts++,logout:()=>{},toggleMenu:()=>{},toast:()=>{},sessionStorage:{setItem(){}},window:{location:{reload(){reloads++}}},document:{querySelector:()=>({dataset:{page}}),querySelectorAll:()=>[button]}});
+vm.runInContext(src.slice(src.indexOf('let statsRequest='),src.indexOf('async function resetStats(')),ctx);
+vm.runInContext(src.slice(src.indexOf('let dashboardRefreshing='),src.indexOf('async function refreshAll(')),ctx);
+const data={devices:4435,vpn_online:82,active_subscriptions:662,active_trials:0,redeem_codes_active:1,redeem_usages:586,payments_paid:516,vpn_services_enabled:5};
+(async()=>{
+ const first=ctx.loadStats();assert.equal($('stats').innerHTML,initial);assert.equal($('stats').attrs['aria-busy'],'true');
+ pending.shift().resolve(data);await first;
+ assert.match($('stats').innerHTML,/<b>82<\/b><span>En ligne/);assert.match($('stats').innerHTML,/<b>0<\/b>/);
+ const saved=$('stats').innerHTML;
+ const refresh=ctx.refreshPage();assert.equal(reloads,0);assert.equal(button.disabled,true);assert.equal($('stats').innerHTML,saved);
+ pending.shift().reject(Error('offline'));await refresh;assert.equal(alerts,1);assert.equal(button.disabled,false);assert.equal($('stats').innerHTML,saved);assert.match($('statsLoading').textContent,/impossible/);
+ const older=ctx.loadStats(),newer=ctx.loadStats();const old=pending.shift(),fresh=pending.shift();fresh.resolve({...data,vpn_online:83});await newer;old.resolve(data);await older;assert.match($('stats').innerHTML,/<b>83<\/b>/);assert.equal($('stats').attrs['aria-busy'],'false');
+ page='vpn';await ctx.refreshPage();assert.equal(reloads,1);
+ console.log('LOT57 dashboard: initial, pending, error, refresh, stale responses OK');
+})().catch(e=>{console.error(e);process.exitCode=1});

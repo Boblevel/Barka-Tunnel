@@ -2,6 +2,7 @@ package com.barkatunnel.app.ui.home
 
 import android.content.Context
 import android.util.AttributeSet
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.widget.ScrollView
@@ -11,6 +12,17 @@ class NonScrollingScrollView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0
 ) : ScrollView(context, attrs, defStyleAttr) {
+    // Opt in on the home viewport only; IP Finder and other pages keep their layout.
+    private val centerVertically = context.obtainStyledAttributes(
+        attrs, intArrayOf(android.R.attr.gravity), defStyleAttr, 0
+    ).let { values ->
+        try {
+            values.getInt(0, Gravity.TOP) and Gravity.VERTICAL_GRAVITY_MASK == Gravity.CENTER_VERTICAL
+        } finally {
+            values.recycle()
+        }
+    }
+
     init {
         isVerticalScrollBarEnabled = false
         overScrollMode = View.OVER_SCROLL_NEVER
@@ -78,6 +90,9 @@ class NonScrollingScrollView @JvmOverloads constructor(
         child.pivotY = 0f
         child.scaleX = scale
         child.scaleY = scale
+        child.translationY = if (centerVertically) {
+            ((availableHeight - child.height * scale) / 2f).coerceAtLeast(0f)
+        } else 0f
         super.scrollTo(0, 0)
     }
 }

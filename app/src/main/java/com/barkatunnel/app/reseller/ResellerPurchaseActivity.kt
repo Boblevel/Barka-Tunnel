@@ -252,6 +252,8 @@ class ResellerPurchaseActivity : AppCompatActivity() {
         if (busy || !::plans.isInitialized || isDestroyed) return
         val enabled = PricingStore.read(this).resellerPaymentsEnabled || state.optString("request_id").isNotBlank()
         pay.isEnabled = !busy && state.optString("reference").isBlank() && enabled
+        findViewById<android.view.View>(R.id.paymentsPausedNotice).visibility = if (enabled) android.view.View.GONE else android.view.View.VISIBLE
+        pay.visibility = if (enabled) android.view.View.VISIBLE else android.view.View.GONE
         if (state.optString("reference").isBlank())
             pay.setText(if (!enabled) R.string.payments_paused else if (account == null) R.string.subscription_pay else R.string.reseller_renew)
         displayedPrices = PricingStore.read(this).prices.toMutableMap().apply {
