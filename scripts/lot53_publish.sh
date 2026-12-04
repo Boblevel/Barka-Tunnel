@@ -27,11 +27,42 @@ ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot53_install_backend.py' 
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk' '$expected'"
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot54_download.py'"
 url="https://api.rhaffservice.com/downloads/BarkaTunnel.apk?build=$GITHUB_SHA"
-curl --fail --silent --show-error --location --retry 2 --retry-delay 3 \
-  --connect-timeout 30 --max-time 600 --max-filesize 134217728 \
-  --write-out 'Téléchargement public : HTTP=%{http_code} ; débit=%{speed_download} octets/s ; durée=%{time_total}s\n' \
-  "$url" --output "$private/public.apk"
-test "$(sha256sum "$private/public.apk" | cut -d ' ' -f 1)" = "$expected"
+# Preserve partial bytes between attempts: automatic curl retries restart at zero.
+expected_size="$(wc -c < BarkaTunnel-release.apk)"
+verified=false
+for attempt in 1 2 3 4 5 6; do
+  printf 'Vérification publique : tentative %s/6 (reprise du fichier partiel).\n' "$attempt"
+  rc=0
+  curl --fail --silent --show-error --location --continue-at - \
+    --connect-timeout 30 --max-time 300 --max-filesize "$expected_size" \
+    --write-out 'Téléchargement public : HTTP=%{http_code} ; débit=%{speed_download} octets/s ; durée=%{time_total}s\n' \
+    "$url" --output "$private/public.apk" || rc=$?
+  received=0
+  if [[ -f "$private/public.apk" ]]; then
+    received="$(wc -c < "$private/public.apk")"
+  fi
+  if (( received == expected_size )); then
+    if [[ "$(sha256sum "$private/public.apk" | cut -d ' ' -f 1)" != "$expected" ]]; then
+      echo 'Erreur : SHA256 du téléchargement public incorrect.' >&2
+      exit 1
+    fi
+    verified=true
+    break
+  fi
+  if (( received > expected_size )); then
+    echo 'Erreur : taille du téléchargement public incorrecte.' >&2
+    exit 1
+  fi
+  case "$rc" in
+    5|6|7|18|28|52|55|56) ;; # Transient network errors; retain partial data.
+    *) echo "Erreur : téléchargement incomplet, curl=$rc, octets=$received/$expected_size." >&2; exit 1 ;;
+  esac
+  printf 'Octets conservés : %s/%s.\n' "$received" "$expected_size"
+done
+if [[ "$verified" != true ]]; then
+  echo 'Erreur : vérification publique incomplète après six tentatives. APK déjà publié ; intégrité publique non confirmée.' >&2
+  exit 1
+fi
 ssh "${opts[@]}" -p "$port" "$host" "rm -f '$remote/lot54_download.py' '$remote/lot53_install_backend.py' '$remote/lot53_backend_patch.json' '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk'; rmdir '$remote'" || true
 printf 'APK publié et téléchargement public vérifié : %s\nSHA256=%s\n' "$url" "$expected"
 printf '%s\n' "$url" > BarkaTunnel-VPS.txt
