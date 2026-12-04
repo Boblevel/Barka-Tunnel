@@ -7,8 +7,8 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 
-/** Keep the usual drawer on tall screens, compact its spacing on shorter ones.
- * Scrolling remains an accessibility fallback when enlarged text cannot fit. */
+/** Keep reference spacing and one column on every screen.
+ * Scrolling preserves access on short screens and with enlarged text. */
 class AdaptiveSideMenuLayout @JvmOverloads constructor(
     context: Context, attrs: AttributeSet? = null
 ) : LinearLayout(context, attrs) {
@@ -25,7 +25,8 @@ class AdaptiveSideMenuLayout @JvmOverloads constructor(
         val scroll = getChildAt(1) as ScrollView
         val items = scroll.getChildAt(0) as AdaptiveMenuContent
         items.columns = 1
-        val compact = MeasureSpec.getSize(heightMeasureSpec) < dp(780)
+        // Keep the reference spacing on every phone; short screens scroll.
+        val compact = false
         val heading = header.getChildAt(1) as LinearLayout
         for (i in 0 until heading.childCount)
             (heading.getChildAt(i) as? TextView)?.includeFontPadding = true

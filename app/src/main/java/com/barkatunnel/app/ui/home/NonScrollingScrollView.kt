@@ -47,13 +47,15 @@ class NonScrollingScrollView @JvmOverloads constructor(
 
         // Reflow at the logical width that will fill the viewport after fitting
         // the height. Scaling a narrow child alone creates large side gutters.
-        var logicalWidth = availableWidth
+        val referenceWidth = (411 * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+        val maximumScale = if (centerVertically) maxOf(1f, availableWidth.toFloat() / referenceWidth) else 1f
+        var logicalWidth = if (centerVertically) minOf(availableWidth, referenceWidth) else availableWidth
         repeat(4) {
             child.measure(
                 MeasureSpec.makeMeasureSpec(logicalWidth, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
             )
-            val scale = minOf(1f, availableHeight.toFloat() / child.measuredHeight.coerceAtLeast(1))
+            val scale = minOf(maximumScale, availableHeight.toFloat() / child.measuredHeight.coerceAtLeast(1))
             val fittedWidth = kotlin.math.ceil(availableWidth / scale.toDouble()).toInt()
             if (fittedWidth == logicalWidth) return
             logicalWidth = fittedWidth
@@ -81,7 +83,7 @@ class NonScrollingScrollView @JvmOverloads constructor(
         if (availableWidth <= 0f || availableHeight <= 0f) return
 
         val scale = minOf(
-            1f,
+            if (centerVertically) Float.MAX_VALUE else 1f,
             availableWidth / child.width.toFloat(),
             availableHeight / child.height.toFloat()
         )

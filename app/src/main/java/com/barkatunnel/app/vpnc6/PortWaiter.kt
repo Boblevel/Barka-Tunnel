@@ -17,7 +17,8 @@ object PortWaiter {
             }
             try {
                 Socket().use { socket ->
-                    socket.connect(InetSocketAddress(host, port), 500)
+                    val remainingMs = ((deadline - System.nanoTime()) / 1_000_000L).coerceAtLeast(1L)
+                    socket.connect(InetSocketAddress(host, port), minOf(500L, remainingMs).toInt())
                     return true
                 }
             } catch (_: Exception) {
@@ -25,7 +26,9 @@ object PortWaiter {
                     return false
                 }
                 try {
-                    Thread.sleep(150)
+                    val remainingMs = (deadline - System.nanoTime()) / 1_000_000L
+                    if (remainingMs <= 0L) return false
+                    Thread.sleep(minOf(50L, remainingMs))
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     return false

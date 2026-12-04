@@ -1455,13 +1455,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun sideMenuWidth(): Int {
         val width = window.decorView.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-        val position = IntArray(2)
-        homeBrandName.getLocationInWindow(position)
-        val index = homeBrandName.text.toString().indexOf("Tunnel")
-        val boundary = if (index >= 0 && homeBrandName.layout != null) {
-            position[0] + homeBrandName.totalPaddingLeft + homeBrandName.layout.getPrimaryHorizontal(index).toInt()
-        } else (width * 0.38f).toInt()
-        return (width - boundary).coerceIn((width * 0.68f).toInt(), (width * 0.90f).toInt())
+        // Same drawer proportion as the reference, independent of brand text/font.
+        val density = resources.displayMetrics.density
+        return (width * 0.71f).toInt().coerceAtMost((420 * density).toInt())
     }
 
     private var sideMenuDialog: Dialog? = null

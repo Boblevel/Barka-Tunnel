@@ -152,7 +152,7 @@ function scheduleAutoLogin(event){
   autoLoginAttempts=autoLoginAttempts.filter(time=>Date.now()-time<300000);
   if(loginBusy||signature===autoLoginLast||autoLoginAttempts.length>=3)return;
   autoLoginTimer=setTimeout(()=>{
-    if(!document.hidden&&!loginBusy&&signature!==autoLoginLast&&$('app').classList.contains('hidden')){
+    if(!document.hidden&&!loginBusy&&signature!==autoLoginLast&&signature===JSON.stringify(fields.map(field=>field.value))&&$('app').classList.contains('hidden')){
       autoLoginLast=signature;autoLoginAttempts.push(Date.now());login();
     }
   },1800);
@@ -162,6 +162,14 @@ function scheduleAutoLogin(event){
   $(id).addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.isComposing){event.preventDefault();login()}});
 });
 window.addEventListener('pageshow',scheduleAutoLogin);
+// Some password managers change values without emitting input/change events.
+let observedLoginValues='';
+setInterval(()=>{
+  if(document.hidden||!$('app').classList.contains('hidden'))return;
+  const signature=JSON.stringify(["username", "password"].map(id=>$(id).value));
+  if(signature!==observedLoginValues){observedLoginValues=signature;scheduleAutoLogin()}
+},500);
+
 </script>
 </body>
 </html>"""

@@ -41,7 +41,7 @@ class HomeCenteringTest {
         val viewport=root.findViewById<NonScrollingScrollView>(R.id.homeContentViewport)
         val content=root.findViewById<View>(R.id.homeContent)
         try {
-            for ((width,height) in listOf(411 to 890,448 to 998,480 to 1100,320 to 560,360 to 720,740 to 420,448 to 998)) {
+            for ((width,height) in listOf(411 to 890,448 to 998,480 to 1100,448 to 1400,320 to 560,360 to 720,740 to 420,448 to 998)) {
                 root.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.EXACTLY))
                 root.layout(0,0,width,height)
@@ -53,6 +53,9 @@ class HomeCenteringTest {
                 assertTrue(contentBounds.bottom<=viewport.height+1f)
                 val power=bounds(root.findViewById(R.id.powerButton),root)
                 assertEquals(power.width(),power.height(),1f)
+                if (width == 448 && height == 1400) {
+                    assertEquals("same circle/width ratio as 411dp reference",220f/411f,power.width()/width,0.005f)
+                }
                 for(id in listOf(R.id.powerButton,R.id.addAccessButton)){
                     val button=root.findViewById<View>(id)
                     var tapped=false

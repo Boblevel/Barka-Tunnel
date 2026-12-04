@@ -128,10 +128,10 @@ internal class HttpConnectBridge(
             stage = "relais du tunnel"
             client.soTimeout = 0; remote.soTimeout = 0
             val upload = workers.submit {
-                try { client.getInputStream().copyTo(remote.getOutputStream()); runCatching { remote.shutdownOutput() } }
+                try { client.getInputStream().copyTo(remote.getOutputStream(), 32 * 1024); runCatching { remote.shutdownOutput() } }
                 catch (_: Exception) { runCatching { remote.close() } }
             }
-            try { remote.getInputStream().copyTo(client.getOutputStream()) }
+            try { remote.getInputStream().copyTo(client.getOutputStream(), 32 * 1024) }
             finally { runCatching { client.close() }; runCatching { remote.close() }; upload.cancel(true) }
         } catch (error: Exception) {
             if (!closed && requestId <= 12) runCatching { reportFailure("requête=$requestId • $stage : ${error.javaClass.simpleName}") }

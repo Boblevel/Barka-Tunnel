@@ -78,6 +78,7 @@ jobs:
           node backend/tests/panel_lot53.test.cjs
           node backend/tests/panel_lot55.test.cjs
           node backend/tests/panel_lot57.test.cjs
+          node backend/tests/panel_lot59.test.cjs
           python -m unittest discover -s scripts -p test_lot53_deploy.py
           python -m unittest discover -s scripts -p test_lot54_download.py
           node scripts/test_lot47_video.cjs
