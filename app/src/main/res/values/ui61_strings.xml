@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_guide_offline">Aucune connexion disponible. Activez les données mobiles, le Wi-Fi ou Barka Tunnel, puis appuyez sur Réessayer.</string>
+    <string name="about_features_current">Connexion VPN, IP Finder et guides vidéo. Abonnements et sous-panels avec Saspay ou AlphaPay, selon la passerelle activée par l’administrateur. La disponibilité des moyens de paiement dépend du service choisi.</string>
+</resources>

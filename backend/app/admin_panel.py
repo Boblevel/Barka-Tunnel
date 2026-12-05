@@ -22,7 +22,8 @@ label{display:block;font-size:12px;font-weight:750;margin:10px 0 6px;color:#3440
 .code-row.in-use{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;margin:8px 0;padding:11px}.code-row.in-use .code,.code-row.in-use .small{color:#166534}.code-row.expired .code,.code-row.expired .small{color:#b91c1c}.code-actions{flex-wrap:wrap}.credentials-grid{display:grid;gap:10px}.credential-line{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:12px;background:white;border-radius:12px}.credential-line>div{min-width:0;overflow-wrap:anywhere}.credential-line button{flex-shrink:0}.audit-line{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}.bulk-action{margin-bottom:12px}
 .unlimited-label,#subscriptionPlan.unlimited-selected{color:#A21CAF!important;font-weight:800}#subscriptionPlan option{color:#111827}#subscriptionPlan option[value="unlimited"]{color:#A21CAF}
 .reseller-card>summary{cursor:pointer;display:flex;align-items:center;gap:10px;list-style:none}.reseller-card>summary::-webkit-details-marker{display:none}.reseller-card>summary::before{content:'▸';color:var(--muted)}.reseller-card[open]>summary::before{content:'▾'}.reseller-card>summary b{flex:1;overflow-wrap:anywhere}.reseller-body{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}.reseller-body .small{overflow-wrap:anywhere;margin-bottom:12px}.reseller-state{font-size:12px;font-weight:800;border-radius:99px;padding:5px 10px;white-space:nowrap}.reseller-state.ok{background:#dcfce7;color:#15803d}.reseller-state.bad{background:#fee2e2;color:#b91c1c}.reseller-close{margin-top:12px}.service-note{margin:10px 0;font-size:12px;color:var(--muted)}button:disabled{opacity:.55;cursor:wait;transform:none}
-.suggestion-badge{margin-left:auto;background:#ef4444;color:white;border-radius:999px;min-width:22px;padding:2px 7px;font-size:12px;font-weight:700;text-align:center}.suggestion-badge[hidden]{display:none}</style>
+.suggestion-badge{margin-left:auto;background:#ef4444;color:white;border-radius:999px;min-width:22px;padding:2px 7px;font-size:12px;font-weight:700;text-align:center}.suggestion-badge[hidden]{display:none}.category-icon{display:inline-flex!important;align-items:center;justify-content:center;width:36px;height:36px;border-radius:11px;margin:0 10px 10px 0;vertical-align:middle;flex-shrink:0}.category-icon svg{width:22px;height:22px}.title>.category-icon{margin-bottom:0}.stat,.quick{overflow-wrap:anywhere}.entity-index{display:grid;gap:8px}.entity-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;color:#111827;border:1px solid #dfe5ef;padding:14px}.entity-row strong{flex:1;min-width:0;overflow-wrap:anywhere}.entity-row span{font-size:12px;color:#667085}.entity-row span:last-child{font-size:24px;color:#126ee8}.entity-editor{max-width:900px;margin-inline:auto}.services.entity-editor{grid-template-columns:minmax(0,1fr)}.entity-back{margin-block:12px}.entity-mode>.two-col{display:none}.entity-mode .filterbar,.entity-mode #resellerTotal,.entity-mode #resellerDeleteFiltered{display:none}.entity-mode .reseller-card>summary{cursor:default;font-size:20px}.entity-mode .reseller-body .code-actions{flex-wrap:wrap;justify-content:flex-start}.entity-mode .reseller-body{overflow-wrap:anywhere}.entity-mode #resellerDetails{margin-top:20px}.entity-mode .reseller-card{max-width:900px;margin-inline:auto}[hidden]{display:none!important}@media(max-width:480px){.entity-row{flex-wrap:wrap}.entity-row strong{flex-basis:70%}.entity-row span:nth-child(2){order:3;flex-basis:100%}.entity-mode .code-actions button{flex:1 1 140px}.entity-mode .reseller-card>summary{font-size:17px}}@media(min-width:1200px){.content{max-width:1440px;margin-inline:auto}}
+</style>
 </head>
 <body>
 <div id="loginCard" class="login-page"><section class="login-card"><div class="brand-lockup"><div class="brand-mark"><svg viewBox="0 0 72 72" role="img" aria-label="Logo Barka Tunnel"><path d="M62 9C47 0 24 2 11 16C-1 29 1 50 15 62C29 74 51 70 63 56" fill="none" stroke="#126ee8" stroke-width="5" stroke-linecap="round"/><path d="M22 16V58M22 16H40C51 16 57 22 57 30C57 36 52 40 47 41C54 42 59 47 59 54C59 63 51 67 40 67H22" fill="none" stroke="#111827" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><h1>Barka Tunnel Admin</h1><p>Console de gestion sécurisée</p></div></div><div class="title">Connexion administrateur</div><label>Mot de passe administrateur</label><input id="adminToken" type="password" autocomplete="current-password" placeholder="Mot de passe"><div style="height:10px"></div><button style="width:100%" onclick="login()">OUVRIR LE PANEL</button><div id="loginStatus" class="status">Le mot de passe reste seulement dans cette session du navigateur.</div></section></div>
@@ -53,6 +54,54 @@ let TOKEN=sessionStorage.getItem('barkaAdminToken')||'';
 let latestCodes=[];
 let latestRedeems=[];
 let latestResellers=[];
+// A single editor is visible at a time; original forms and actions are retained.
+let selectedServiceId=null,selectedResellerId=null,resellerExtraHomes=[];
+function makeBackButton(label,action){const b=document.createElement('button');b.type='button';b.className='ghost entity-back';b.textContent='← '+label;b.onclick=action;return b}
+function serviceViews(){
+ const host=$('services');if(!host)return;
+ let index=$('serviceIndex');
+ if(!index){index=document.createElement('div');index.id='serviceIndex';index.className='entity-index';host.before(index);host.before(makeBackButton('Tous les services',closeServicePage));host.previousElementSibling.id='serviceBack'}
+ index.replaceChildren();
+ host.querySelectorAll('.service').forEach(card=>{
+  const b=document.createElement('button');b.type='button';b.className='entity-row';b.dataset.entityId=card.dataset.id;
+  const title=document.createElement('strong');title.textContent=card.querySelector('.row b').textContent;
+  const state=document.createElement('span');state.textContent=card.querySelector('.protocol').value+' • '+(card.querySelector('.maintenance').checked?'Maintenance':card.querySelector('.enabled').checked?'Actif':'Inactif');
+  const arrow=document.createElement('span');arrow.textContent='›';arrow.setAttribute('aria-hidden','true');
+  b.append(title,state,arrow);b.onclick=()=>openServicePage(card.dataset.id);index.append(b);
+ });
+ if(selectedServiceId&&!Array.from(host.querySelectorAll('.service')).some(c=>c.dataset.id===selectedServiceId))selectedServiceId=null;
+ applyServiceView();
+}
+function applyServiceView(){
+ const host=$('services');const active=selectedServiceId!==null;
+ host.querySelectorAll('.service').forEach(c=>c.hidden=active?c.dataset.id!==selectedServiceId:true);
+ $('serviceIndex').hidden=active;$('serviceBack').hidden=!active;
+ host.classList.toggle('entity-editor',active);
+}
+function openServicePage(id){selectedServiceId=id;applyServiceView();$('serviceBack').focus();$('serviceBack').scrollIntoView({block:'start',behavior:'smooth'})}
+function closeServicePage(){const id=selectedServiceId;selectedServiceId=null;applyServiceView();Array.from($('serviceIndex').children).find(b=>b.dataset.entityId===id)?.focus()}
+function parkResellerExtras(){
+ if(!resellerExtraHomes.length){for(const id of ['resellerCredentials','resellerDetails']){const el=$(id);if(!el)continue;const marker=document.createComment(id);el.before(marker);resellerExtraHomes.push({el,marker})}}
+ resellerExtraHomes.forEach(({el,marker})=>marker.after(el));
+}
+function resellerViews(){
+ const host=$('resellers');if(!host)return;
+ const cards=Array.from(host.querySelectorAll('.reseller-card'));
+ if(selectedResellerId!==null&&!cards.some(c=>c.dataset.id===String(selectedResellerId)))selectedResellerId=null;
+ const page=host.closest('.page');page.classList.toggle('entity-mode',selectedResellerId!==null);
+ let back=$('resellerBack');if(!back){back=makeBackButton('Tous les sous-panels',closeResellerPage);back.id='resellerBack';host.before(back)}
+ back.hidden=selectedResellerId===null;
+ cards.forEach(card=>{
+  const active=card.dataset.id===String(selectedResellerId);
+  card.hidden=selectedResellerId!==null&&!active;card.open=active;
+  const summary=card.querySelector('summary');summary.onclick=e=>{e.preventDefault();openResellerPage(card.dataset.id)};
+  const close=card.querySelector('.reseller-close');if(close)close.onclick=closeResellerPage;
+  if(active){for(const {el} of resellerExtraHomes)card.querySelector('.reseller-body').append(el)}
+ });
+}
+function openResellerPage(id){parkResellerExtras();if(selectedResellerId!==String(id)){closeResellerDetails();credentialsRequest++;$('resellerCredentials').replaceChildren()}selectedResellerId=String(id);resellerViews();$('resellerBack').focus();$('resellerBack').scrollIntoView({block:'start',behavior:'smooth'})}
+function closeResellerPage(){const id=selectedResellerId;parkResellerExtras();closeResellerDetails();credentialsRequest++;$('resellerCredentials').replaceChildren();selectedResellerId=null;resellerViews();Array.from($('resellers').querySelectorAll('summary')).find(s=>s.parentElement.dataset.id===id)?.focus()}
+
 const APKPURE_URL='https://apkpure.com/p/com.barkatunnel.app';
 const pageMeta={suggestions:['Suggestions','Retours des clients et contrôle des envois'],pricing:['Gestion des tarifs','Abonnements et comptes revendeurs'],dashboard:['Tableau de bord','Vue générale de Barka Tunnel'],subscriptions:['Abonnements','Accès individuels et paiements utilisateurs'],codes:["Codes Redeem",'Codes gratuits multi-utilisateurs'],resellers:['Sous-panels','Comptes revendeurs à permissions limitées'],vpn:['Services VPN','Profils dynamiques des opérateurs'],update:["Mise à jour APK","Publication de l'application"]};
 const $=id=>document.getElementById(id);
@@ -247,6 +296,7 @@ function resellerStatus(v){return v==='active'?'Actif':v==='frozen'?'Inactif •
 async function loadResellers(){latestResellers=await api('/v1/admin/resellers');renderResellers()}
 function renderResellers(){
   const el=$('resellers');if(!el)return;
+  parkResellerExtras();
   const query=($('resellerSearch')?.value||'').trim().toLowerCase();
   const status=$('resellerStatus')?.value||'all';
   const filtered=latestResellers.filter(r=>resellerMatches(r,query,status));
@@ -254,7 +304,7 @@ function renderResellers(){
   $('resellerDeleteFiltered')?.classList.toggle('hidden',!filtered.length||(status==='all'&&!query));
   const opened=new Set(Array.from(el.querySelectorAll('details[open]')).map(d=>d.dataset.id));
   const edits=new Map(Array.from(el.querySelectorAll('input[data-dirty="true"]')).map(i=>[i.id,i.value]));
-  if(!filtered.length){el.innerHTML='<div class="status">Aucun sous-panel correspondant.</div>';return}
+  if(!filtered.length){el.innerHTML='<div class="status">Aucun sous-panel correspondant.</div>';resellerViews();return}
   el.innerHTML=filtered.map(r=>{
     const expired=r.status==='expired';
     const state='<span class="reseller-state '+(r.status==='active'?'ok':'bad')+'">'+esc(resellerStatus(r.status))+'</span>';
@@ -262,6 +312,7 @@ function renderResellers(){
     return '<details class="reseller-card" data-id="'+r.id+'" '+(opened.has(String(r.id))?'open':'')+'><summary><b>'+esc(r.username)+'</b>'+state+'</summary><div class="reseller-body"><div class="small">Créé : '+creationDate(r.created_at)+'</div><div class="small">Expire : '+esc(fullDate(r.expires_at))+' • Panel : '+esc(r.panel_url)+'</div><div class="code-actions"><button class="secondary" onclick="openResellerPanel('+r.id+')">OUVRIR LE PANEL</button><button class="secondary" onclick="viewResellerCredentials('+r.id+')">IDENTIFIANTS</button><button class="secondary" onclick="viewResellerCodes('+r.id+')">SES CODES</button><button class="secondary" onclick="showResellerDetails('+r.id+')">ACTIVITÉ / SÉCURITÉ</button><button class="secondary" onclick="customizeResellerQuota('+r.id+')">PERSONNALISER LE QUOTA</button><button class="danger" onclick="resetResellerQuota('+r.id+')">RÉINITIALISER LE QUOTA</button>'+toggle+'<button class="danger" onclick="deleteReseller('+r.id+')">SUPPRIMER</button></div><div class="row mobile-stack"><div><label>Nouvelle date et heure d’expiration</label><input id="reseller-expiry-'+r.id+'" type="datetime-local" oninput="this.dataset.dirty=\'true\'" value="'+localDateTime(r.expires_at)+'"></div><div style="flex:0 0 auto;align-self:flex-end"><button class="secondary" onclick="changeResellerExpiry('+r.id+')">MODIFIER L’EXPIRATION</button><button class="secondary" onclick="extendReseller('+r.id+')">PROLONGER + RÉINITIALISER LE QUOTA</button></div></div><button class="ghost reseller-close" onclick="this.closest(\'details\').open=false">FERMER</button></div></details>'
   }).join('');
   for(const [id,value] of edits){const input=$(id);if(input){input.value=value;input.dataset.dirty='true'}}
+  resellerViews();
 }
 const quotaBusy=new Set();
 async function customizeResellerQuota(id){if(quotaBusy.has(id))return;quotaBusy.add(id);try{const q=await api('/v1/admin/resellers/'+id+'/quota');const value=prompt('Quota total du cycle en cours (0 à 100000). Consommés : '+q.used+'. Cette modification conserve les codes et la date de renouvellement. Au prochain cycle, le forfait habituel reprend.',String(q.limit));if(value===null)return;if(!/^[0-9]+$/.test(value)||Number(value)>100000){alert('Saisissez un entier entre 0 et 100000.');return}const d=await api('/v1/admin/resellers/'+id+'/quota',{method:'PUT',body:JSON.stringify({limit:Number(value)})});toast(d.remaining+' codes restants sur '+d.limit)}catch(e){alert(e.message)}finally{quotaBusy.delete(id)}}
@@ -286,6 +337,7 @@ async function loadServices(){const data=await api('/v1/admin/vpn/drafts');rende
 function renderServices(data){const variants=['moov_bf_v2','orange_bf_v2'];const list=data.profiles.filter(p=>!variants.includes(p.network_id)).flatMap(p=>{const v=data.profiles.find(v=>v.network_id===p.network_id+'_v2'&&variants.includes(v.network_id));return v?[p,v]:[p]});vpnDirty.clear();vpnSaved.clear();vpnState(data);
 $('services').innerHTML=list.map(p=>{const cfg=p.config||{};const slowMissing=p.protocol==='SLOWDNS'&&!(cfg.dns_public_key||cfg.dnstt_public_key||cfg.public_key||cfg.publicKey);const warning=slowMissing?'<div class="status bad"><b>Configuration incomplète :</b> ajoute la clé <code>dns_public_key</code> fournie par ton serveur SlowDNS.</div>':'';const globalHint=p.network_id==='global_world'?'<div class="small">Host WebSocket modifiable dans les champs ci-dessous : <code class="global-host-note">'+esc(cfg.host||'')+'</code> • Proxy HTTP → VLESS WebSocket TLS. Vérifiez le serveur avant activation.</div>':'';return '<div class="service" oninput="markServiceDirty(this,event)" data-pending="'+!!p.pending+'" data-id="'+esc(p.network_id)+'"><div class="row"><b>'+esc(p.network_id==='global_world'?p.display_name.replace(' 🌍',''):p.display_name)+'</b><span class="pill">'+esc(p.protocol)+'</span></div><label class="switch"><input class="enabled" type="checkbox" '+(p.enabled?'checked':'')+'> Service actif</label><label class="switch"><input class="maintenance" type="checkbox" '+(p.maintenance?'checked':'')+'> Maintenance</label><label>Priorité</label><input class="priority" type="number" min="1" max="1000" value="'+esc(p.priority??1)+'"><label>Protocole</label><select class="protocol" onchange="refreshProtocolFields(this.parentElement)">'+['SLOWDNS','VLESS','UDP','SSH_TLS'].map(x=>'<option value="'+x+'" '+(p.protocol===x?'selected':'')+'>'+(x==='SSH_TLS'?'SSL/TLS → SSH':x)+'</option>').join('')+'</select><button class="ghost" onclick="newProtocolConfig(this)">NOUVELLE CONFIGURATION</button><div class="protocol-fields"></div><button type="button" class="ghost json-toggle" onclick="toggleJson(this)" aria-expanded="false">AFFICHER LE JSON</button><label class="json-label" hidden>Configuration JSON avancée</label><textarea class="config" hidden readonly oninput="syncJsonFields(this)">'+esc(JSON.stringify(cfg,null,2))+'</textarea>'+globalHint+warning+'<div class="service-note">'+(p.pending?'Brouillon enregistré • non appliqué':'Configuration publiée')+'</div><div class="small service-version">Version serveur : '+esc(p.version)+' • '+esc(p.updated_at)+'</div><div style="height:9px"></div><button data-network="'+esc(p.network_id)+'" data-name="'+esc(p.network_id==='global_world'?p.display_name.replace(' 🌍',''):p.display_name)+'" data-protocol="'+esc(p.protocol)+'" onclick="saveService(this.dataset.network,this.dataset.name,this.dataset.protocol)">ENREGISTRER</button></div>'}).join('')
 document.querySelectorAll('#services .service').forEach(el=>{refreshProtocolFields(el);vpnSaved.set(el.dataset.id,serviceSignature(el))});
+serviceViews();
 }
 function setJsonVisibility(el,visible){const input=el.querySelector('.config');input.hidden=!visible;input.readOnly=!visible;el.querySelector('.json-label').hidden=!visible;const button=el.querySelector('.json-toggle');button.textContent=visible?'MASQUER LE JSON':'AFFICHER LE JSON';button.setAttribute('aria-expanded',String(visible))}
 function toggleJson(button){const el=button.closest('.service');setJsonVisibility(el,el.querySelector('.config').hidden)}
@@ -555,4 +607,13 @@ setInterval(()=>{
 },500);
 
 </script>
-</body></html>"""
+<script>
+// Decorative SVG icons: labels remain readable without color or images.
+(function(){
+ const paths={people:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.87M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',shield:'m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3m-4 9 3 3 5-6',clock:'M12 8v4l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',card:'M3 5h18v14H3zM3 10h18M7 15h3',gift:'M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8H8a3 3 0 1 1 3-3l1 3m0 0h4a3 3 0 1 0-3-3l-1 3',up:'M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6',check:'m5 12 4 4L19 6',chat:'M3 3h18v14H8l-5 4zM7 7h10M7 11h7'};
+ function choose(text){const t=text.toLowerCase();if(/expir|désactiv|supprim/.test(t))return ['clock','#be123c','#fff1f2'];if(/ligne|vpn|services/.test(t))return ['shield','#15803d','#ecfdf3'];if(/paiement|abonnement/.test(t))return ['card','#7c3aed','#f5f3ff'];if(/redeem|codes|création/.test(t))return ['gift','#b45309','#fffbeb'];if(/essai|test/.test(t))return ['clock','#0369a1','#f0f9ff'];if(/apk|mise à jour/.test(t))return ['up','#1d4ed8','#eff6ff'];if(/support|récent/.test(t))return ['chat','#0f766e','#f0fdfa'];return ['people','#1d4ed8','#eff6ff']}
+ function decorate(){document.querySelectorAll('.page[data-page="dashboard"] .stat,.page[data-page="dashboard"] .quick,.page[data-page="dashboard"] .title').forEach(el=>{if(el.querySelector(':scope > .category-icon'))return;const label=(el.classList.contains('quick')?el.querySelector('b'):el.querySelector('span'))?.textContent||el.textContent;const [kind,color,bg]=choose(label);const icon=document.createElement('i');icon.className='category-icon';icon.setAttribute('aria-hidden','true');icon.style.color=color;icon.style.backgroundColor=bg;icon.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[kind]+'"/></svg>';el.prepend(icon)})}
+ decorate();let queued=false;new MutationObserver(()=>{if(queued)return;queued=true;queueMicrotask(()=>{queued=false;decorate()})}).observe(document.querySelector('.content'),{childList:true,subtree:true});
+})();
+
+</script></body></html>"""

@@ -1,0 +1,51 @@
+"""Browser regression checks using local fixtures, never a production panel."""
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from app.admin_panel import ADMIN_PANEL_HTML
+from app.reseller_panel import RESELLER_PANEL_HTML
+from playwright.sync_api import sync_playwright
+
+profiles=[dict(network_id=k,display_name=n,protocol='SSH_TLS',enabled=True,maintenance=False,priority=1,config=dict(host='test.invalid',port=443,sni='test.invalid',username='fixture',password='fixture'),version=1,updated_at='2026-01-01',pending=False) for k,n in [('orange_bf','Orange BF'),('moov_bf','Moov BF')]]
+resellers=[dict(id=i,username=n,status='active',created_at='2026-01-01T00:00:00Z',expires_at='2027-01-01T00:00:00Z',panel_url='/reseller') for i,n in [(1,'Vendeur A'),(2,'Vendeur B')]]
+with sync_playwright() as pw:
+ browser=pw.chromium.launch(args=['--no-sandbox'])
+ for width,height in [(320,640),(393,873),(768,1024),(1280,800)]:
+  page=browser.new_page(viewport=dict(width=width,height=height));errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+  page.route('https://panel.test/**',lambda r:r.fulfill(body=ADMIN_PANEL_HTML,content_type='text/html') if r.request.url.endswith('/admin') else r.fulfill(json={}))
+  page.goto('https://panel.test/admin')
+  page.evaluate("document.getElementById('app').classList.remove('hidden');document.getElementById('loginCard').classList.add('hidden')")
+  assert page.locator('.page[data-page=dashboard] .quick > .category-icon').count()==4
+  page.evaluate('data=>{renderServices(data);showPage("vpn")}',dict(profiles=profiles,revision='fixture-1',pending_count=0))
+  assert page.locator('#serviceIndex button').count()==2
+  assert page.locator('#services .service:visible').count()==0
+  page.locator('#serviceIndex button').first.click()
+  assert page.locator('#services .service:visible').count()==1
+  page.locator('#services .service:visible .priority').fill('7')
+  page.locator('#serviceBack').click()
+  page.locator('#serviceIndex button').first.click()
+  assert page.locator('#services .service:visible .priority').input_value()=='7'
+  page.evaluate('data=>{latestResellers=data;renderResellers();showPage("resellers")}',resellers)
+  page.locator('#resellers summary').first.click()
+  assert page.locator('#resellers .reseller-card:visible').count()==1
+  assert page.locator('#resellers .reseller-body:visible').count()==1
+  assert page.locator('#resellers summary:visible').inner_text().startswith('Vendeur A')
+  page.locator('#reseller-expiry-1').fill('2027-02-01T12:00')
+  page.evaluate('renderResellers()')
+  assert page.locator('#reseller-expiry-1').input_value()=='2027-02-01T12:00'
+  assert page.locator('#resellers .reseller-card:visible').count()==1
+  page.locator('#resellerBack').click()
+  assert page.locator('#resellers .reseller-card:visible').count()==2
+  assert page.locator('#resellers .reseller-body:visible').count()==0
+  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
+  ids=page.locator('[id]').evaluate_all('(nodes)=>nodes.map(n=>n.id)');assert len(ids)==len(set(ids))
+  assert not errors,errors
+  page.close()
+  page=browser.new_page(viewport=dict(width=width,height=height));errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
+  page.route('https://panel.test/**',lambda r:r.fulfill(body=RESELLER_PANEL_HTML,content_type='text/html'))
+  page.goto('https://panel.test/reseller')
+  assert page.locator('.page[data-page=dashboard] .quick > .category-icon').count()==3
+  assert not errors,errors
+  page.close()
+ browser.close()
+print('4 tailles : listes/fiches, retour, saisies conservées, icônes uniques, aucun débordement horizontal.')

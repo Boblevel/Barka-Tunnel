@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_guide_offline">لا يوجد اتصال متاح. فعّل بيانات الهاتف أو Wi-Fi أو Barka Tunnel ثم اضغط على إعادة المحاولة.</string>
+    <string name="about_features_current">اتصال VPN وأداة IP Finder وأدلة الفيديو. الاشتراكات ولوحات الموزعين عبر Saspay أو AlphaPay حسب البوابة التي يفعّلها المسؤول. تعتمد وسائل الدفع على الخدمة المحددة.</string>
+</resources>

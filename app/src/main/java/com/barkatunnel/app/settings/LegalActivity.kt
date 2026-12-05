@@ -63,6 +63,8 @@ class LegalActivity : AppCompatActivity() {
             text("RHAFF SERVICE\nbarkatunnel@gmail.com"),
             text(getString(R.string.legal_updated)))
         if (policy == null) {
+            card(text(getString(R.string.settings_about_format, BuildConfig.VERSION_NAME), true),
+                text(getString(R.string.about_features_current)))
             val icons = mapOf("cookies" to R.drawable.tile_ic_cookies_barka,
                 "privacy" to R.drawable.tile_ic_privacy_barka, "terms" to R.drawable.tile_ic_terms_barka)
             for ((key, label) in titles) content.addView((layoutInflater.inflate(

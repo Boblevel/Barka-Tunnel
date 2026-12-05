@@ -72,8 +72,10 @@ class VideoGuideTest {
         assertTrue(dialog.isShowing)
     }
 
-    @Test fun dialogHasOnlyCloseAndAllowsAutoplayWithoutLaunchingAnExternalActivity() = withPlayer { activity, dialog, web, _ ->
-        assertEquals(View.GONE, dialog.getButton(DialogInterface.BUTTON_NEUTRAL).visibility)
+    @Test fun dialogAllowsRetryAndAutoplayWithoutLaunchingAnExternalActivity() = withPlayer { activity, dialog, web, _ ->
+        assertEquals(View.VISIBLE, dialog.getButton(DialogInterface.BUTTON_NEUTRAL).visibility)
+        dialog.getButton(DialogInterface.BUTTON_NEUTRAL).performClick()
+        assertTrue(dialog.isShowing)
         assertEquals(View.GONE, dialog.getButton(DialogInterface.BUTTON_NEGATIVE).visibility)
         assertFalse(web.settings.mediaPlaybackRequiresUserGesture)
         dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick()

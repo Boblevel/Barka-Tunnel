@@ -1,0 +1,107 @@
+[
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "</style>"
+    ],
+    "new": ".category-icon{display:inline-flex!important;align-items:center;justify-content:center;width:36px;height:36px;border-radius:11px;margin:0 10px 10px 0;vertical-align:middle;flex-shrink:0}.category-icon svg{width:22px;height:22px}.title>.category-icon{margin-bottom:0}.stat,.quick{overflow-wrap:anywhere}.entity-index{display:grid;gap:8px}.entity-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;color:#111827;border:1px solid #dfe5ef;padding:14px}.entity-row strong{flex:1;min-width:0;overflow-wrap:anywhere}.entity-row span{font-size:12px;color:#667085}.entity-row span:last-child{font-size:24px;color:#126ee8}.entity-editor{max-width:900px;margin-inline:auto}.services.entity-editor{grid-template-columns:minmax(0,1fr)}.entity-back{margin-block:12px}.entity-mode>.two-col{display:none}.entity-mode .filterbar,.entity-mode #resellerTotal,.entity-mode #resellerDeleteFiltered{display:none}.entity-mode .reseller-card>summary{cursor:default;font-size:20px}.entity-mode .reseller-body .code-actions{flex-wrap:wrap;justify-content:flex-start}.entity-mode .reseller-body{overflow-wrap:anywhere}.entity-mode #resellerDetails{margin-top:20px}.entity-mode .reseller-card{max-width:900px;margin-inline:auto}[hidden]{display:none!important}@media(max-width:480px){.entity-row{flex-wrap:wrap}.entity-row strong{flex-basis:70%}.entity-row span:nth-child(2){order:3;flex-basis:100%}.entity-mode .code-actions button{flex:1 1 140px}.entity-mode .reseller-card>summary{font-size:17px}}@media(min-width:1200px){.content{max-width:1440px;margin-inline:auto}}\n</style>"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "</body>"
+    ],
+    "new": "<script>\n// Decorative SVG icons: labels remain readable without color or images.\n(function(){\n const paths={people:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.87M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',shield:'m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3m-4 9 3 3 5-6',clock:'M12 8v4l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',card:'M3 5h18v14H3zM3 10h18M7 15h3',gift:'M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8H8a3 3 0 1 1 3-3l1 3m0 0h4a3 3 0 1 0-3-3l-1 3',up:'M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6',check:'m5 12 4 4L19 6',chat:'M3 3h18v14H8l-5 4zM7 7h10M7 11h7'};\n function choose(text){const t=text.toLowerCase();if(/expir|désactiv|supprim/.test(t))return ['clock','#be123c','#fff1f2'];if(/ligne|vpn|services/.test(t))return ['shield','#15803d','#ecfdf3'];if(/paiement|abonnement/.test(t))return ['card','#7c3aed','#f5f3ff'];if(/redeem|codes|création/.test(t))return ['gift','#b45309','#fffbeb'];if(/essai|test/.test(t))return ['clock','#0369a1','#f0f9ff'];if(/apk|mise à jour/.test(t))return ['up','#1d4ed8','#eff6ff'];if(/support|récent/.test(t))return ['chat','#0f766e','#f0fdfa'];return ['people','#1d4ed8','#eff6ff']}\n function decorate(){document.querySelectorAll('.page[data-page=\"dashboard\"] .stat,.page[data-page=\"dashboard\"] .quick,.page[data-page=\"dashboard\"] .title').forEach(el=>{if(el.querySelector(':scope > .category-icon'))return;const label=(el.classList.contains('quick')?el.querySelector('b'):el.querySelector('span'))?.textContent||el.textContent;const [kind,color,bg]=choose(label);const icon=document.createElement('i');icon.className='category-icon';icon.setAttribute('aria-hidden','true');icon.style.color=color;icon.style.backgroundColor=bg;icon.innerHTML='<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"'+paths[kind]+'\"/></svg>';el.prepend(icon)})}\n decorate();let queued=false;new MutationObserver(()=>{if(queued)return;queued=true;queueMicrotask(()=>{queued=false;decorate()})}).observe(document.querySelector('.content'),{childList:true,subtree:true});\n})();\n\n</script></body>"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "</style>"
+    ],
+    "new": ".category-icon{display:inline-flex!important;align-items:center;justify-content:center;width:36px;height:36px;border-radius:11px;margin:0 10px 10px 0;vertical-align:middle;flex-shrink:0}.category-icon svg{width:22px;height:22px}.title>.category-icon{margin-bottom:0}.stat,.quick{overflow-wrap:anywhere}.entity-index{display:grid;gap:8px}.entity-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;color:#111827;border:1px solid #dfe5ef;padding:14px}.entity-row strong{flex:1;min-width:0;overflow-wrap:anywhere}.entity-row span{font-size:12px;color:#667085}.entity-row span:last-child{font-size:24px;color:#126ee8}.entity-editor{max-width:900px;margin-inline:auto}.services.entity-editor{grid-template-columns:minmax(0,1fr)}.entity-back{margin-block:12px}.entity-mode>.two-col{display:none}.entity-mode .filterbar,.entity-mode #resellerTotal,.entity-mode #resellerDeleteFiltered{display:none}.entity-mode .reseller-card>summary{cursor:default;font-size:20px}.entity-mode .reseller-body .code-actions{flex-wrap:wrap;justify-content:flex-start}.entity-mode .reseller-body{overflow-wrap:anywhere}.entity-mode #resellerDetails{margin-top:20px}.entity-mode .reseller-card{max-width:900px;margin-inline:auto}[hidden]{display:none!important}@media(max-width:480px){.entity-row{flex-wrap:wrap}.entity-row strong{flex-basis:70%}.entity-row span:nth-child(2){order:3;flex-basis:100%}.entity-mode .code-actions button{flex:1 1 140px}.entity-mode .reseller-card>summary{font-size:17px}}@media(min-width:1200px){.content{max-width:1440px;margin-inline:auto}}\n</style>"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "</body>"
+    ],
+    "new": "<script>\n// Decorative SVG icons: labels remain readable without color or images.\n(function(){\n const paths={people:'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3a4 4 0 0 1 0 8M22 21v-2a4 4 0 0 0-3-3.87M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0',shield:'m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3m-4 9 3 3 5-6',clock:'M12 8v4l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',card:'M3 5h18v14H3zM3 10h18M7 15h3',gift:'M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8H8a3 3 0 1 1 3-3l1 3m0 0h4a3 3 0 1 0-3-3l-1 3',up:'M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6',check:'m5 12 4 4L19 6',chat:'M3 3h18v14H8l-5 4zM7 7h10M7 11h7'};\n function choose(text){const t=text.toLowerCase();if(/expir|désactiv|supprim/.test(t))return ['clock','#be123c','#fff1f2'];if(/ligne|vpn|services/.test(t))return ['shield','#15803d','#ecfdf3'];if(/paiement|abonnement/.test(t))return ['card','#7c3aed','#f5f3ff'];if(/redeem|codes|création/.test(t))return ['gift','#b45309','#fffbeb'];if(/essai|test/.test(t))return ['clock','#0369a1','#f0f9ff'];if(/apk|mise à jour/.test(t))return ['up','#1d4ed8','#eff6ff'];if(/support|récent/.test(t))return ['chat','#0f766e','#f0fdfa'];return ['people','#1d4ed8','#eff6ff']}\n function decorate(){document.querySelectorAll('.page[data-page=\"dashboard\"] .stat,.page[data-page=\"dashboard\"] .quick,.page[data-page=\"dashboard\"] .title').forEach(el=>{if(el.querySelector(':scope > .category-icon'))return;const label=(el.classList.contains('quick')?el.querySelector('b'):el.querySelector('span'))?.textContent||el.textContent;const [kind,color,bg]=choose(label);const icon=document.createElement('i');icon.className='category-icon';icon.setAttribute('aria-hidden','true');icon.style.color=color;icon.style.backgroundColor=bg;icon.innerHTML='<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"'+paths[kind]+'\"/></svg>';el.prepend(icon)})}\n decorate();let queued=false;new MutationObserver(()=>{if(queued)return;queued=true;queueMicrotask(()=>{queued=false;decorate()})}).observe(document.querySelector('.content'),{childList:true,subtree:true});\n})();\n\n</script></body>"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "let latestResellers=[];"
+    ],
+    "new": "let latestResellers=[];\n// A single editor is visible at a time; original forms and actions are retained.\nlet selectedServiceId=null,selectedResellerId=null,resellerExtraHomes=[];\nfunction makeBackButton(label,action){const b=document.createElement('button');b.type='button';b.className='ghost entity-back';b.textContent='← '+label;b.onclick=action;return b}\nfunction serviceViews(){\n const host=$('services');if(!host)return;\n let index=$('serviceIndex');\n if(!index){index=document.createElement('div');index.id='serviceIndex';index.className='entity-index';host.before(index);host.before(makeBackButton('Tous les services',closeServicePage));host.previousElementSibling.id='serviceBack'}\n index.replaceChildren();\n host.querySelectorAll('.service').forEach(card=>{\n  const b=document.createElement('button');b.type='button';b.className='entity-row';b.dataset.entityId=card.dataset.id;\n  const title=document.createElement('strong');title.textContent=card.querySelector('.row b').textContent;\n  const state=document.createElement('span');state.textContent=card.querySelector('.protocol').value+' • '+(card.querySelector('.maintenance').checked?'Maintenance':card.querySelector('.enabled').checked?'Actif':'Inactif');\n  const arrow=document.createElement('span');arrow.textContent='›';arrow.setAttribute('aria-hidden','true');\n  b.append(title,state,arrow);b.onclick=()=>openServicePage(card.dataset.id);index.append(b);\n });\n if(selectedServiceId&&!Array.from(host.querySelectorAll('.service')).some(c=>c.dataset.id===selectedServiceId))selectedServiceId=null;\n applyServiceView();\n}\nfunction applyServiceView(){\n const host=$('services');const active=selectedServiceId!==null;\n host.querySelectorAll('.service').forEach(c=>c.hidden=active?c.dataset.id!==selectedServiceId:true);\n $('serviceIndex').hidden=active;$('serviceBack').hidden=!active;\n host.classList.toggle('entity-editor',active);\n}\nfunction openServicePage(id){selectedServiceId=id;applyServiceView();$('serviceBack').focus();$('serviceBack').scrollIntoView({block:'start',behavior:'smooth'})}\nfunction closeServicePage(){const id=selectedServiceId;selectedServiceId=null;applyServiceView();Array.from($('serviceIndex').children).find(b=>b.dataset.entityId===id)?.focus()}\nfunction parkResellerExtras(){\n if(!resellerExtraHomes.length){for(const id of ['resellerCredentials','resellerDetails']){const el=$(id);if(!el)continue;const marker=document.createComment(id);el.before(marker);resellerExtraHomes.push({el,marker})}}\n resellerExtraHomes.forEach(({el,marker})=>marker.after(el));\n}\nfunction resellerViews(){\n const host=$('resellers');if(!host)return;\n const cards=Array.from(host.querySelectorAll('.reseller-card'));\n if(selectedResellerId!==null&&!cards.some(c=>c.dataset.id===String(selectedResellerId)))selectedResellerId=null;\n const page=host.closest('.page');page.classList.toggle('entity-mode',selectedResellerId!==null);\n let back=$('resellerBack');if(!back){back=makeBackButton('Tous les sous-panels',closeResellerPage);back.id='resellerBack';host.before(back)}\n back.hidden=selectedResellerId===null;\n cards.forEach(card=>{\n  const active=card.dataset.id===String(selectedResellerId);\n  card.hidden=selectedResellerId!==null&&!active;card.open=active;\n  const summary=card.querySelector('summary');summary.onclick=e=>{e.preventDefault();openResellerPage(card.dataset.id)};\n  const close=card.querySelector('.reseller-close');if(close)close.onclick=closeResellerPage;\n  if(active){for(const {el} of resellerExtraHomes)card.querySelector('.reseller-body').append(el)}\n });\n}\nfunction openResellerPage(id){parkResellerExtras();if(selectedResellerId!==String(id)){closeResellerDetails();credentialsRequest++;$('resellerCredentials').replaceChildren()}selectedResellerId=String(id);resellerViews();$('resellerBack').focus();$('resellerBack').scrollIntoView({block:'start',behavior:'smooth'})}\nfunction closeResellerPage(){const id=selectedResellerId;parkResellerExtras();closeResellerDetails();credentialsRequest++;$('resellerCredentials').replaceChildren();selectedResellerId=null;resellerViews();Array.from($('resellers').querySelectorAll('summary')).find(s=>s.parentElement.dataset.id===id)?.focus()}\n"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "  const el=$('resellers');if(!el)return;"
+    ],
+    "new": "  const el=$('resellers');if(!el)return;\n  parkResellerExtras();"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "el.innerHTML='<div class=\"status\">Aucun sous-panel correspondant.</div>';return"
+    ],
+    "new": "el.innerHTML='<div class=\"status\">Aucun sous-panel correspondant.</div>';resellerViews();return"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "  for(const [id,value] of edits){const input=$(id);if(input){input.value=value;input.dataset.dirty='true'}}\n}"
+    ],
+    "new": "  for(const [id,value] of edits){const input=$(id);if(input){input.value=value;input.dataset.dirty='true'}}\n  resellerViews();\n}"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "document.querySelectorAll('#services .service').forEach(el=>{refreshProtocolFields(el);vpnSaved.set(el.dataset.id,serviceSignature(el))});"
+    ],
+    "new": "document.querySelectorAll('#services .service').forEach(el=>{refreshProtocolFields(el);vpnSaved.set(el.dataset.id,serviceSignature(el))});\nserviceViews();"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "</span>Abonnement</button>"
+    ],
+    "new": "</span>ABONNEMENTS</button>"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "</span>Test</button>"
+    ],
+    "new": "</span>ESSAI GRATUITS</button>"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "<b>Abonnement</b>"
+    ],
+    "new": "<b>ABONNEMENTS</b>"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "<b>Test</b>"
+    ],
+    "new": "<b>ESSAI GRATUITS</b>"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "subscription:['Abonnement',"
+    ],
+    "new": "subscription:['ABONNEMENTS',"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "test:['Test',"
+    ],
+    "new": "test:['ESSAI GRATUITS',"
+  }
+]

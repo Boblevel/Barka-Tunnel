@@ -44,23 +44,55 @@ object VideoGuide {
         })
         hint?.setOnClickListener { button.performClick() }
         button.setOnClickListener {
+            if (!button.isEnabled) return@setOnClickListener
             button.isEnabled = false
-            Thread {
-                val id = runCatching {
-                    selectedId(BarkaBackendClient(activity).videoGuides(), key)
-                }.getOrNull()
-                activity.runOnUiThread {
-                    if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
-                    button.isEnabled = true
-                    if (id == null) {
-                        Toast.makeText(activity, R.string.video_guide_unavailable, Toast.LENGTH_LONG).show()
-                        return@runOnUiThread
-                    }
-                    prefs.edit().putBoolean(seenKey, true).apply()
-                    stopHint()
-                    show(activity, id, true)
+            var closed = false
+            var busy = false
+            val loading = AlertDialog.Builder(activity)
+                .setTitle(R.string.video_guide_title)
+                .setMessage(R.string.video_guide_loading)
+                .setPositiveButton(R.string.video_guide_close, null)
+                .setNeutralButton(R.string.video_guide_retry, null)
+                .create()
+            val lifecycle = object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onDestroy(owner: androidx.lifecycle.LifecycleOwner) { loading.dismiss() }
+            }
+            owner?.lifecycle?.addObserver(lifecycle)
+            loading.setOnDismissListener {
+                closed = true
+                button.isEnabled = true
+                owner?.lifecycle?.removeObserver(lifecycle)
+            }
+            fun fetchVideo() {
+                if (closed || busy) return
+                val network = activity.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                if (network?.activeNetwork == null && BarkaVpnService.connectedSocksPort() == null) {
+                    loading.setMessage(activity.getString(R.string.video_guide_offline))
+                    return
                 }
-            }.start()
+                busy = true
+                loading.setMessage(activity.getString(R.string.video_guide_loading))
+                loading.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).isEnabled = false
+                Thread {
+                    val id = runCatching { selectedId(BarkaBackendClient(activity).videoGuides(), key) }.getOrNull()
+                    activity.runOnUiThread {
+                        if (closed || activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                        busy = false
+                        loading.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).isEnabled = true
+                        if (id == null) {
+                            loading.setMessage(activity.getString(R.string.video_guide_unavailable))
+                        } else {
+                            loading.dismiss()
+                            prefs.edit().putBoolean(seenKey, true).apply()
+                            stopHint()
+                            show(activity, id, true)
+                        }
+                    }
+                }.start()
+            }
+            loading.show()
+            loading.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener { fetchVideo() }
+            fetchVideo()
         }
     }
 
@@ -269,6 +301,7 @@ object VideoGuide {
         val scroll = android.widget.ScrollView(activity).apply { addView(content) }
         val dialog = AlertDialog.Builder(activity).setView(scroll)
             .setPositiveButton(R.string.video_guide_close, null)
+            .setNeutralButton(R.string.video_guide_retry, null)
             .create()
         dialog.setOnDismissListener {
             dismissed = true
@@ -285,6 +318,12 @@ object VideoGuide {
             }
         }
         dialog.show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).setOnClickListener {
+            if (!rendererGone) loadPlayer() else {
+                dialog.dismiss()
+                show(activity, id, allowHostedFallback)
+            }
+        }
         dialog.window?.setLayout(minOf(activity.resources.displayMetrics.widthPixels - dp(24), dp(600)), -2)
         dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
             .setTextColor(ContextCompat.getColor(activity, R.color.barka_blue))

@@ -1,0 +1,25 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const src=fs.readFileSync(__dirname+'/../app/admin_panel.py','utf8');
+const cards=['orange_bf','moov_bf'].map(id=>({dataset:{id},hidden:false,priority:7}));
+const fields={services:{querySelectorAll:()=>cards,classList:{toggle(){}}},serviceIndex:{children:cards.map(c=>({dataset:{entityId:c.dataset.id},focus(){}}))},serviceBack:{focus(){},scrollIntoView(){}}};
+const ctx=vm.createContext({$:id=>fields[id],Array});
+vm.runInContext('let selectedServiceId=null;'+src.slice(src.indexOf('function applyServiceView()'),src.indexOf('function parkResellerExtras()')),ctx);
+ctx.applyServiceView();assert(cards.every(c=>c.hidden));
+ctx.openServicePage('orange_bf');assert.equal(cards.filter(c=>!c.hidden).length,1);assert.equal(cards[0].hidden,false);
+ctx.openServicePage('moov_bf');assert.equal(cards[0].hidden,true);assert.equal(cards[1].hidden,false);
+ctx.closeServicePage();assert(cards.every(c=>c.hidden));assert.equal(fields.serviceIndex.hidden,false);
+ctx.openServicePage('orange_bf');assert.equal(cards[0].priority,7);
+let cleared=0,closed=0,parked=0;
+fields.resellerCredentials={replaceChildren(){cleared++}};fields.resellerBack={focus(){},scrollIntoView(){}};
+Object.assign(ctx,{parkResellerExtras(){parked++},closeResellerDetails(){closed++},resellerViews(){}});
+vm.runInContext('let selectedResellerId=null,credentialsRequest=0;'+src.slice(src.indexOf('function openResellerPage('),src.indexOf('function closeResellerPage(')),ctx);
+ctx.openResellerPage(1);const request=vm.runInContext('credentialsRequest',ctx);
+ctx.openResellerPage(1);assert.equal(cleared,1,'same account does not discard its details');
+ctx.openResellerPage(2);assert.equal(cleared,2);assert.equal(closed,2);assert(vm.runInContext('credentialsRequest',ctx)>request,'late credentials from previous account ignored');
+assert.equal(parked,3);
+for(const name of ['admin','reseller']){
+ const s=fs.readFileSync(__dirname+'/../app/'+name+'_panel.py','utf8');
+ for(const match of s.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(match[1]);
+ assert.match(s,/if\(el.querySelector\(':scope > \.category-icon'\)\)return/);
+}
+console.log('LOT61: single editor, retained input, account isolation and all scripts parse OK');

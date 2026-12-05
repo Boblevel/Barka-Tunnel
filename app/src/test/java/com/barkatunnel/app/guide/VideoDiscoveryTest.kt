@@ -26,6 +26,27 @@ class DiscoveryActivity : FragmentActivity() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class VideoDiscoveryTest {
+    @Test fun offlineClickShowsMessageImmediatelyAndCanBeClosedOrRetried() {
+        val controller = Robolectric.buildActivity(DiscoveryActivity::class.java).setup()
+        val activity = controller.get()
+        val network = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        org.robolectric.Shadows.shadowOf(network).setActiveNetworkInfo(null)
+        val button = activity.findViewById<View>(R.id.videoGuideButton)
+        button.performClick()
+        val dialog = (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog)
+        assertTrue(dialog.isShowing)
+        assertFalse(button.isEnabled)
+        assertEquals(activity.getString(R.string.video_guide_offline), dialog.findViewById<android.widget.TextView>(android.R.id.message)!!.text.toString())
+        button.performClick()
+        assertSame(dialog, (org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog))
+        dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL).performClick()
+        assertTrue(dialog.isShowing)
+        dialog.dismiss()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(button.isEnabled)
+        controller.pause().stop().destroy()
+    }
+
     @Test fun reminderReturnsUntilOpenedAndRemainsIndependentPerScreen() {
         val prefs = RuntimeEnvironment.getApplication().getSharedPreferences("barka_video_discovery", Context.MODE_PRIVATE)
         prefs.edit().clear().commit()

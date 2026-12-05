@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_guide_offline">Sin conexión disponible. Activa los datos móviles, Wi-Fi o Barka Tunnel y pulsa Reintentar.</string>
+    <string name="about_features_current">Conexión VPN, IP Finder y guías en vídeo. Suscripciones y paneles de revendedor con Saspay o AlphaPay, según la pasarela activada por el administrador. Los métodos de pago dependen del servicio seleccionado.</string>
+</resources>

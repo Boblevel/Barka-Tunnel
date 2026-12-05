@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_guide_offline">No connection available. Turn on mobile data, Wi-Fi or Barka Tunnel, then tap Retry.</string>
+    <string name="about_features_current">VPN connection, IP Finder and video guides. Subscriptions and reseller panels with Saspay or AlphaPay, according to the gateway enabled by the administrator. Payment methods depend on the selected service.</string>
+</resources>
