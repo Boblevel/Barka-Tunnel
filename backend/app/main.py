@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
@@ -38,8 +39,9 @@ from .app_updates import (
 
 from .request_protection import protect_request
 from .config import settings
-from .db import connect, init_db
+from .db import connect, init_db, transaction
 from .saspay import SasPayError, create_payment, get_payment
+from . import payment_gateway as gateway
 from .models import (
     AccessResponse,
     ActivationRequest,
@@ -50,6 +52,7 @@ from .models import (
     AdminRedeemCodeRequest,
     AdminRedeemCodeResponse,
     DeviceRequest,
+    VpnPresenceRequest,
     PaymentStartRequest,
     PaymentStartResponse,
     PaymentStatusRequest,
@@ -115,6 +118,7 @@ from .services import (
     mark_payment_failed,
     mark_payment_paid,
     mark_connection_attempt,
+    now_ts,
     pending_payments_for_reconciliation,
     recent_pending_payment,
     redeem_activation_code,
@@ -134,7 +138,15 @@ from .vpn_profiles import (
 async def lifespan(_: FastAPI):
     settings.validate_runtime()
     init_db()
-    yield
+    task = asyncio.create_task(gateway.reconcile_worker())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -159,6 +171,7 @@ async def response_security_headers(request: Request, call_next):
 from .reseller_purchases import router as reseller_purchase_router
 app.include_router(reseller_purchase_router)
 app.include_router(pricing_router)
+app.include_router(gateway.router)
 from .vpn_drafts import router as vpn_drafts_router
 app.include_router(vpn_drafts_router)
 from .apk_release import router as apk_release_router
@@ -208,6 +221,29 @@ def device_connection_attempt(body: DeviceRequest):
     return {"ok": True}
 
 
+def mark_vpn_presence(device_id: str, session_id: str, connected: bool) -> None:
+    # The latest session wins; older disconnects cannot terminate a newer session.
+    now = now_ts()
+    with transaction() as cx:
+        if connected:
+            cx.execute(
+                """UPDATE devices SET vpn_session_id=?, vpn_online_until=?
+                   WHERE device_id=?""",
+                (session_id, now + 90, device_id),
+            )
+        else:
+            cx.execute(
+                "UPDATE devices SET vpn_online_until=0 WHERE device_id=? AND vpn_session_id=?",
+                (device_id, session_id),
+            )
+
+
+@app.post("/v1/device/vpn-presence")
+def device_vpn_presence(body: VpnPresenceRequest):
+    mark_vpn_presence(body.device_id, body.session_id, body.connected)
+    return {"ok": True}
+
+
 @app.post("/v1/trial/start", response_model=TrialStartResponse)
 def trial_start(body: DeviceRequest):
     access, started_now, message = start_trial(body.device_id)
@@ -220,6 +256,9 @@ def trial_start(body: DeviceRequest):
 
 @app.post("/v1/payments/start", response_model=PaymentStartResponse)
 async def payment_start(body: PaymentStartRequest):
+    gateway.require_enabled()
+    from .pricing import require_payments_enabled
+    require_payments_enabled("subscription")
     plan = get_plan(body.plan_id)
     if not plan:
         raise HTTPException(status_code=400, detail="Offre inconnue")
@@ -238,7 +277,9 @@ async def payment_start(body: PaymentStartRequest):
     reference, quoted_amount = create_subscription_quote(body.device_id, body.plan_id, body.expected_amount)
 
     try:
-        provider = await create_payment(
+        payment = gateway.by_reference(reference)
+        creator = gateway.create_payment if gateway.is_alpha(payment) else create_payment
+        provider = await creator(
             amount=quoted_amount,
             currency=plan["currency"],
             description=f"Barka Tunnel — {plan['label']}",
@@ -277,10 +318,10 @@ async def payment_status(body: PaymentStatusRequest):
 
     current_status = payment["status"]
 
-    if current_status == "pending" and body.sync_provider and settings.payment_ready:
+    if current_status == "pending" and body.sync_provider and (settings.payment_ready or gateway.is_alpha(payment)):
         provider_lookup = payment["provider_payment_id"] or payment["reference"]
         try:
-            remote = await get_payment(str(provider_lookup))
+            remote = await gateway.get_payment(payment) if gateway.is_alpha(payment) else await get_payment(str(provider_lookup))
             remote_status = str(remote.get("status", "")).upper()
             if remote_status == "PAID":
                 mark_payment_paid(payment["reference"])
@@ -361,6 +402,8 @@ def admin_vpn_profile_upsert(body: AdminVpnProfileUpsert):
 async def _reconcile_saspay_pending() -> dict[str, int]:
     checked = paid = failed = 0
     for payment in pending_payments_for_reconciliation(limit=50):
+        if gateway.is_alpha(payment):
+            continue
         provider_id = payment["provider_payment_id"]
         if not provider_id:
             continue
@@ -653,7 +696,7 @@ def admin_reseller_password(reseller_id: int, body: AdminStatsResetRequest, resp
 @app.post("/v1/admin/resellers/{reseller_id}/renew", dependencies=[Depends(require_admin)])
 def admin_reseller_renew(reseller_id: int, body: AdminResellerRenewRequest):
     try:
-        return renew_reseller_month(reseller_id, body.months, body.expected_expires_at)
+        return renew_reseller_month(reseller_id)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
 

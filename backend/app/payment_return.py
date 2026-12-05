@@ -6,6 +6,7 @@ from urllib.parse import quote
 
 from fastapi.responses import HTMLResponse
 from . import saspay, services
+from . import payment_gateway as gateway
 
 
 async def payment_return_response(reference: str) -> HTMLResponse:
@@ -14,7 +15,7 @@ async def payment_return_response(reference: str) -> HTMLResponse:
     if payment:
         if payment["status"] == "pending" and payment["provider_payment_id"]:
             try:
-                remote = await saspay.get_payment(str(payment["provider_payment_id"]))
+                remote = await gateway.get_payment(payment) if gateway.is_alpha(payment) else await saspay.get_payment(str(payment["provider_payment_id"]))
             except saspay.SasPayError:
                 remote = {}
             if str(remote.get("status", "")).upper() == "PAID":

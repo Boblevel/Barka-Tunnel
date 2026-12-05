@@ -510,6 +510,10 @@ def admin_stats_extended() -> dict:
             (now, now, devices_rowid, reset_at),
         ).fetchone()["n"]
         enabled_profiles = cx.execute("SELECT COUNT(*) AS n FROM vpn_profiles WHERE enabled=1").fetchone()["n"]
+        vpn_online = cx.execute(
+            "SELECT COUNT(*) AS n FROM devices WHERE vpn_online_until>?",
+            (now,),
+        ).fetchone()["n"]
         redeem_active = cx.execute(
             """SELECT COUNT(*) AS n FROM redeem_codes
                WHERE status='active' AND deleted_at IS NULL AND id>?""",
@@ -524,6 +528,7 @@ def admin_stats_extended() -> dict:
     return {
         "devices": int(devices),
         "users": int(users),
+        "vpn_online": int(vpn_online),
         "payments_paid": int(paid),
         "payments_pending": int(pending),
         "codes_issued": int(issued),

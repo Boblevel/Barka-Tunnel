@@ -15,6 +15,11 @@ class DeviceRequest(BaseModel):
         return value.strip() if isinstance(value, str) else value
 
 
+class VpnPresenceRequest(DeviceRequest):
+    session_id: str = Field(min_length=36, max_length=36, pattern=r"^[0-9a-fA-F-]{36}$")
+    connected: bool
+
+
 class AccessResponse(BaseModel):
     allowed: bool
     app_blocked: bool = False

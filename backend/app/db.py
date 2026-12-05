@@ -269,6 +269,14 @@ def init_db() -> None:
             if "orange_ip_indicator_enabled" not in update_columns:
                 cx.execute("ALTER TABLE app_update ADD COLUMN orange_ip_indicator_enabled INTEGER NOT NULL DEFAULT 1")
 
+            payment_columns = {row["name"] for row in cx.execute("PRAGMA table_info(payments)").fetchall()}
+            if "payment_provider" not in payment_columns:
+                cx.execute("ALTER TABLE payments ADD COLUMN payment_provider TEXT NOT NULL DEFAULT 'saspay'")
+            if "alphapay_transaction_id" not in payment_columns:
+                cx.execute("ALTER TABLE payments ADD COLUMN alphapay_transaction_id TEXT")
+            cx.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_alphapay_transaction ON payments(alphapay_transaction_id)")
+            cx.execute("CREATE INDEX IF NOT EXISTS idx_payments_provider_status ON payments(payment_provider,status,reference)")
+
             reseller_columns = {row["name"] for row in cx.execute("PRAGMA table_info(reseller_accounts)").fetchall()}
             if "password_nonce" not in reseller_columns:
                 cx.execute("ALTER TABLE reseller_accounts ADD COLUMN password_nonce TEXT")
@@ -282,6 +290,10 @@ def init_db() -> None:
                 cx.execute("ALTER TABLE devices ADD COLUMN access_disabled INTEGER NOT NULL DEFAULT 0")
             if "last_connect_attempt_at" not in device_columns:
                 cx.execute("ALTER TABLE devices ADD COLUMN last_connect_attempt_at INTEGER")
+            if "vpn_session_id" not in device_columns:
+                cx.execute("ALTER TABLE devices ADD COLUMN vpn_session_id TEXT")
+            if "vpn_online_until" not in device_columns:
+                cx.execute("ALTER TABLE devices ADD COLUMN vpn_online_until INTEGER NOT NULL DEFAULT 0")
 
             code_columns = {row["name"] for row in cx.execute("PRAGMA table_info(activation_codes)").fetchall()}
             if "applied_from" not in code_columns:
