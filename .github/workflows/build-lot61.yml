@@ -92,8 +92,19 @@ jobs:
       - name: Compiler Barka Tunnel sans cache
         run: gradle clean assembleRelease --no-daemon --no-build-cache --rerun-tasks --stacktrace
 
-      - name: Verifier sauvegarde et restauration de la consommation
+      - name: Restaurer le cache vérifié des SDK de test
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/barka-robolectric
+          key: robolectric-4.14.1-i7-sdk23-28-29-33-35-v1
+      - name: Préparer les dépendances Android avec reprise sur erreur réseau
+        run: |
+          python scripts/test_prepare_robolectric.py
+          python scripts/prepare_robolectric.py "$RUNNER_TEMP/barka-robolectric"
+      - name: Vérifier tous les tests Android
         id: android_tests
+        env:
+          JAVA_TOOL_OPTIONS: -Dmaven.repo.local=${{ runner.temp }}/barka-robolectric
         run: gradle testReleaseUnitTest --no-daemon --no-build-cache --stacktrace
 
       - name: Conserver les rapports des tests Android
