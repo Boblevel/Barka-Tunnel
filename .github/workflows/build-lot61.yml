@@ -153,8 +153,8 @@ jobs:
           output = json.load(open('app/build/outputs/apk/release/output-metadata.json'))
           element = output['elements'][0]
           assert len(output['elements']) == 1 and not element['filters'], 'APK universel requis'
-          assert info['version_code'] == element['versionCode'] == 145, info
-          assert info['version_name'] == element['versionName'] == '2.4.1.2', info
+          assert info['version_code'] == element['versionCode'] == 148, info
+          assert info['version_name'] == element['versionName'] == '2.4.5.1', info
           assert info['min_sdk'] == 23, info
           print('Version et compatibilité APK vérifiées :', info)
           PY
