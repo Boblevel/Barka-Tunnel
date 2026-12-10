@@ -11,8 +11,8 @@ android {
         applicationId = "com.barkatunnel.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 148
-        versionName = "2.4.5.1"
+        versionCode = 150
+        versionName = "2.5.1.3"
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

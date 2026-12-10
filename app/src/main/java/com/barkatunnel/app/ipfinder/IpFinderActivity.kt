@@ -390,6 +390,7 @@ class IpFinderActivity : AppCompatActivity() {
         .distinct()
 
     private fun matchesSearchPattern(ip: String): Boolean {
+        if (usesMoovRules(this)) return com.barkatunnel.app.networkinfo.MoovIpValidator.isCompatible(ip)
         if (usesOrangeRules(this)) return OrangeIpPolicy.matches(ip)
         if (searchPatterns.isEmpty()) return true
         return searchPatterns.any { pattern ->
@@ -474,9 +475,10 @@ class IpFinderActivity : AppCompatActivity() {
         private var feedbackView: WeakReference<View>? = null
         internal fun visibleFeedbackView(): View? =
             if (isSearchScreenVisible) feedbackView?.get()?.takeIf { it.isShown } else null
-        fun captureCriteria(context: Context) = IpSearchCriteria(usesOrangeRules(context), loadSearchPattern(context))
+        fun captureCriteria(context: Context) = IpSearchCriteria(usesOrangeRules(context), loadSearchPattern(context), usesMoovRules(context))
         fun isIpCompatible(context: Context, ip: String?): Boolean {
             if (ip.isNullOrBlank()) return false
+            if (usesMoovRules(context)) return com.barkatunnel.app.networkinfo.MoovIpValidator.isCompatible(ip)
             if (usesOrangeRules(context)) return OrangeIpPolicy.matches(ip)
 
             val rawPattern = loadSearchPattern(context)
@@ -530,6 +532,11 @@ class IpFinderActivity : AppCompatActivity() {
             context.getSharedPreferences("barka_home_preferences", Context.MODE_PRIVATE)
                 .getString("selected_network_id", null) in listOf("orange_bf", "orange_bf_v2")
 
-        private fun loadSearchPattern(context: Context): String = OrangeIpPolicy.PATTERNS
+        private fun usesMoovRules(context: Context): Boolean =
+            context.getSharedPreferences("barka_home_preferences", Context.MODE_PRIVATE)
+                .getString("selected_network_id", null) in listOf("moov_bf", "moov_bf_v2")
+
+        private fun loadSearchPattern(context: Context): String =
+            if (usesMoovRules(context)) "10.100–10.255" else OrangeIpPolicy.PATTERNS
     }
 }

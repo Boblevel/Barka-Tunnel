@@ -10,12 +10,13 @@ ctx.openServicePage('moov_bf');assert.equal(cards[0].hidden,true);assert.equal(c
 ctx.closeServicePage();assert(cards.every(c=>c.hidden));assert.equal(fields.serviceIndex.hidden,false);
 ctx.openServicePage('orange_bf');assert.equal(cards[0].priority,7);
 let cleared=0,closed=0,parked=0;
+fields.resellers={querySelectorAll:()=>[]};
 fields.resellerCredentials={replaceChildren(){cleared++}};fields.resellerBack={focus(){},scrollIntoView(){}};
 Object.assign(ctx,{parkResellerExtras(){parked++},closeResellerDetails(){closed++},resellerViews(){}});
-vm.runInContext('let selectedResellerId=null,credentialsRequest=0;'+src.slice(src.indexOf('function openResellerPage('),src.indexOf('function closeResellerPage(')),ctx);
+vm.runInContext('let selectedResellerId=null,credentialsRequest=0;'+src.slice(src.indexOf('function openResellerPage('),src.indexOf('function clearPanelView(')),ctx);
 ctx.openResellerPage(1);const request=vm.runInContext('credentialsRequest',ctx);
-ctx.openResellerPage(1);assert.equal(cleared,1,'same account does not discard its details');
-ctx.openResellerPage(2);assert.equal(cleared,2);assert.equal(closed,2);assert(vm.runInContext('credentialsRequest',ctx)>request,'late credentials from previous account ignored');
+ctx.openResellerPage(1);assert.equal(cleared,2,'second click closes the selected account');assert.equal(vm.runInContext('selectedResellerId',ctx),null);
+ctx.openResellerPage(2);assert.equal(cleared,3);assert.equal(closed,3);assert(vm.runInContext('credentialsRequest',ctx)>request,'late credentials from previous account ignored');
 assert.equal(parked,3);
 for(const name of ['admin','reseller']){
  const s=fs.readFileSync(__dirname+'/../app/'+name+'_panel.py','utf8');

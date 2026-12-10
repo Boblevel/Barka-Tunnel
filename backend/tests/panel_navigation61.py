@@ -34,9 +34,18 @@ with sync_playwright() as pw:
   page.evaluate('renderResellers()')
   assert page.locator('#reseller-expiry-1').input_value()=='2027-02-01T12:00'
   assert page.locator('#resellers .reseller-card:visible').count()==1
-  page.locator('#resellerBack').click()
+  page.locator('#resellers summary:visible').click()
   assert page.locator('#resellers .reseller-card:visible').count()==2
   assert page.locator('#resellers .reseller-body:visible').count()==0
+  page.evaluate("TOKEN='fixture';showPage('resellers');openResellerPage('1')")
+  page.evaluate('window.scrollTo(0,150)');page.wait_for_timeout(50)
+  saved=page.evaluate('window.scrollY')
+  page.evaluate("savePanelView();selectedResellerId=null;resellerViews();showPage('dashboard');restorePanelView()")
+  page.wait_for_timeout(100)
+  assert page.locator('.page.active').get_attribute('data-page')=='resellers'
+  assert page.locator('#resellers .reseller-card:visible').count()==1
+  assert abs(page.evaluate('window.scrollY')-saved)<=2
+  page.evaluate("clearPanelView();TOKEN=''")
   assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
   ids=page.locator('[id]').evaluate_all('(nodes)=>nodes.map(n=>n.id)');assert len(ids)==len(set(ids))
   assert not errors,errors
@@ -44,6 +53,8 @@ with sync_playwright() as pw:
   page=browser.new_page(viewport=dict(width=width,height=height));errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
   page.route('https://panel.test/**',lambda r:r.fulfill(body=RESELLER_PANEL_HTML,content_type='text/html'))
   page.goto('https://panel.test/reseller')
+  page.evaluate("document.getElementById('app').classList.remove('hidden');document.getElementById('loginCard').classList.add('hidden')")
+  assert page.locator('.top-actions button[aria-label=Actualiser]').is_visible()
   assert page.locator('.page[data-page=dashboard] .quick > .category-icon').count()==3
   assert not errors,errors
   page.close()

@@ -6,7 +6,6 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import com.barkatunnel.app.R
 import com.barkatunnel.app.backend.BackendAppUpdate
-import com.barkatunnel.app.ui.SystemBars
 
 class ApkDownloadActivity : AppCompatActivity() {
     private lateinit var download: HomeApkDownload
@@ -14,7 +13,13 @@ class ApkDownloadActivity : AppCompatActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         setContentView(R.layout.activity_apk_download)
-        SystemBars.apply(this)
+        // Floating window keeps the calling screen visible; the existing transfer and
+        // verified installation flow remain unchanged. Scroll on small/landscape screens.
+        val metrics = resources.displayMetrics
+        window.setLayout(minOf(metrics.widthPixels - (24 * metrics.density).toInt(),
+            (480 * metrics.density).toInt()), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        window.setGravity(android.view.Gravity.CENTER)
+        setFinishOnTouchOutside(false)
         com.barkatunnel.app.ui.BarkaTypography.apply(findViewById(R.id.apkDownloadScreen))
         download = HomeApkDownload(this, findViewById(R.id.apkDownloadScreen))
     }

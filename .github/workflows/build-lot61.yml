@@ -1,4 +1,4 @@
-name: LOT61 - panels et vidéos
+name: LOT62 - version 150 et panels
 on:
   push:
     branches: [validation/lot61-145]
@@ -41,7 +41,7 @@ jobs:
           node --test backend/tests/panel*.test.cjs
           python -m playwright install --with-deps chromium
           python backend/tests/panel_navigation61.py
-          python scripts/test_lot61_deploy.py
+          python scripts/test_lot62_deploy.py
 
       - name: Préparer les moteurs natifs C6
         shell: bash
@@ -153,8 +153,8 @@ jobs:
           output = json.load(open('app/build/outputs/apk/release/output-metadata.json'))
           element = output['elements'][0]
           assert len(output['elements']) == 1 and not element['filters'], 'APK universel requis'
-          assert info['version_code'] == element['versionCode'] == 148, info
-          assert info['version_name'] == element['versionName'] == '2.4.5.1', info
+          assert info['version_code'] == element['versionCode'] == 150, info
+          assert info['version_name'] == element['versionName'] == '2.5.1.3', info
           assert info['min_sdk'] == 23, info
           print('Version et compatibilité APK vérifiées :', info)
           PY
@@ -179,8 +179,8 @@ jobs:
           BARKA_VPS_SSH_KEY: ${{ secrets.BARKA_VPS_SSH_KEY }}
           BARKA_VPS_PORT: ${{ secrets.BARKA_VPS_PORT }}
           BARKA_VPS_KNOWN_HOSTS: ${{ secrets.BARKA_VPS_KNOWN_HOSTS }}
-        run: bash scripts/lot61_publish.sh
+        run: bash scripts/lot62_publish.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: BarkaTunnel-LOT61-VPS
+          name: BarkaTunnel-LOT62-VPS
           path: BarkaTunnel-VPS.txt
