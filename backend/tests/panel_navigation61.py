@@ -10,7 +10,7 @@ profiles=[dict(network_id=k,display_name=n,protocol='SSH_TLS',enabled=True,maint
 resellers=[dict(id=i,username=n,status='active',created_at='2026-01-01T00:00:00Z',expires_at='2027-01-01T00:00:00Z',panel_url='/reseller') for i,n in [(1,'Vendeur A'),(2,'Vendeur B')]]
 with sync_playwright() as pw:
  browser=pw.chromium.launch(args=['--no-sandbox'])
- for width,height in [(320,640),(393,873),(768,1024),(1280,800)]:
+ for width,height in [(320,640),(393,873),(480,800),(760,1024),(761,1024),(768,1024),(800,1280),(1024,768),(1280,800)]:
   page=browser.new_page(viewport=dict(width=width,height=height));errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
   page.route('https://panel.test/**',lambda r:r.fulfill(body=ADMIN_PANEL_HTML,content_type='text/html') if r.request.url.endswith('/admin') else r.fulfill(json={}))
   page.goto('https://panel.test/admin')
@@ -47,6 +47,8 @@ with sync_playwright() as pw:
   assert abs(page.evaluate('window.scrollY')-saved)<=2
   page.evaluate("clearPanelView();TOKEN=''")
   assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
+  for button in page.locator('#resellers .reseller-card:visible .reseller-body button:visible').all():
+   box=button.bounding_box();assert box and box['x']>=0 and box['x']+box['width']<=width,(width,button.inner_text(),box)
   ids=page.locator('[id]').evaluate_all('(nodes)=>nodes.map(n=>n.id)');assert len(ids)==len(set(ids))
   assert not errors,errors
   page.close()
@@ -59,4 +61,4 @@ with sync_playwright() as pw:
   assert not errors,errors
   page.close()
  browser.close()
-print('4 tailles : listes/fiches, retour, saisies conservées, icônes uniques, aucun débordement horizontal.')
+print('9 tailles : listes/fiches, retour, saisies conservées, icônes uniques, aucun débordement horizontal.')
