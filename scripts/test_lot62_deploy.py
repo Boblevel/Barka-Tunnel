@@ -31,6 +31,23 @@ class DeploymentTest(unittest.TestCase):
                 (root/'app'/name).write_text(source)
             self.assertEqual(deploy.merge(root,PATCHES),result)
             self.assertEqual((root/'app/main.py').read_text(),'# Payment and VPN sentinel\n')
+    def test_changes_inside_neighbouring_live_sections_are_preserved(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);self.fixture(root)
+            name='admin_panel.py';p=root/'app'/name
+            # Production reference differs here; neither change belongs to LOT62.
+            changes=[("if(name==='codes'&&TOKEN)loadCodes().catch(()=>{});",''),
+                     ('Les nouveaux tarifs s’actualisent automatiquement',
+                      'Les nouveaux tarifs se synchronisent automatiquement')]
+            source=p.read_text();expected=(ROOT/'backend/app'/name).read_text()
+            for old,new in changes:
+                self.assertEqual(source.count(old),1)
+                source=source.replace(old,new,1);expected=expected.replace(old,new,1)
+            p.write_text(source)
+            result=deploy.merge(root,PATCHES)
+            self.assertEqual(result[name],expected)
+            for filename,text in result.items():(root/'app'/filename).write_text(text)
+            self.assertEqual(deploy.merge(root,PATCHES),result)
     def test_unknown_source_is_rejected_without_writing(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);self.fixture(root)
