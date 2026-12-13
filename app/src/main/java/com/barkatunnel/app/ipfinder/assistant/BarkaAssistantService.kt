@@ -18,11 +18,6 @@ class BarkaAssistantService : VoiceInteractionService() {
     private var restoringOnly = false
     private var cycleStartedAt = 0L
 
-    override fun onCreate() {
-        super.onCreate()
-        activeService = this
-    }
-
     override fun onReady() {
         super.onReady()
         activeService = this
@@ -110,7 +105,7 @@ class BarkaAssistantService : VoiceInteractionService() {
 
     private fun handleSessionCommand(enabled: Boolean, issued: Boolean) {
         if (!cycleInProgress || requestedAirplaneState != enabled) return
-        if (!issued) {
+        if (!issued && isAirplaneModeEnabled() != enabled) {
             if (!enabled) {
                 handler.postDelayed(
                     { if (cycleInProgress) requestAirplaneState(false) },
@@ -247,7 +242,7 @@ class BarkaAssistantService : VoiceInteractionService() {
         private const val CELLULAR_RESTART_DELAY_MS = 2_500L
         private const val STATE_POLL_DELAY_MS = 250L
         private const val SESSION_RETRY_DELAY_MS = 650L
-        private const val MAX_STATE_POLLS = 20
+        private const val MAX_STATE_POLLS = 40
         private const val RESTORE_GUARD_POLLS = 8
         private const val VOICE_INTERACTION_SERVICE_SETTING =
             "voice_interaction_service"

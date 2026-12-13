@@ -1,4 +1,4 @@
-name: LOT64 - Moov et Orange V3
+name: LOT65 - Correctifs Android
 on:
   push:
     branches: [validation/lot61-145]
@@ -172,15 +172,15 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publier uniquement les panels et APK validés
+      - name: Publier uniquement l’APK validé
         env:
           BARKA_VPS_HOST: ${{ secrets.BARKA_VPS_HOST }}
           BARKA_VPS_USER: ${{ secrets.BARKA_VPS_USER }}
           BARKA_VPS_SSH_KEY: ${{ secrets.BARKA_VPS_SSH_KEY }}
           BARKA_VPS_PORT: ${{ secrets.BARKA_VPS_PORT }}
           BARKA_VPS_KNOWN_HOSTS: ${{ secrets.BARKA_VPS_KNOWN_HOSTS }}
-        run: bash scripts/lot64_publish.sh
+        run: bash scripts/lot65_publish.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: BarkaTunnel-LOT64-VPS
+          name: BarkaTunnel-LOT65-VPS
           path: BarkaTunnel-VPS.txt

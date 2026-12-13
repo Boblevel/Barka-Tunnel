@@ -95,7 +95,7 @@
     <string name="ip_finder_select_assistant">Select Barka Tunnel as the digital assistant to allow IP changes.</string>
     <string name="ip_finder_assistant_unavailable">The digital assistant is not available on this device.</string>
     <string name="ip_finder_assistant_settings_hint">In Default apps, open Digital assistant app and choose Barka Tunnel.</string>
-    <string name="ip_finder_cycle_failed">This phone blocks automatic IP changes despite the assistant being selected. Toggle airplane mode manually and try again.</string>
+    <string name="ip_finder_cycle_failed">IP change not confirmed. Check your assistant or switch airplane mode on and off manually.</string>
     <string name="ip_finder_manual_airplane">OPEN MANUAL AIRPLANE SETTINGS</string>
     <string name="ip_finder_cellular_unavailable">The mobile network is unavailable. Enable the SIM and mobile data.</string>
     <string name="ip_finder_log_started">IP Finder • search started.</string>
@@ -274,7 +274,8 @@
     <string name="suggestions_send">Send my suggestion</string>
     <string name="suggestions_checking">Checking availability…</string>
     <string name="suggestions_open">Suggestions are open.</string>
-    <string name="suggestions_closed">Suggestions are temporarily closed by the administrator.</string>
+    <string name="suggestions_closed">Suggestions are temporarily closed.</string>
+    <string name="network_retry_notice">Please try again.</string>
     <string name="suggestions_sending">Sending…</string>
     <string name="suggestions_sent">Thank you! Your suggestion has been sent.</string>
     <string name="suggestions_invalid">Please enter between 3 and 2,000 characters.</string>

@@ -48,4 +48,22 @@ class IpSearchRecoveryTest {
         assertEquals(0, failures.getInt(service))
         controller.destroy()
     }
+    @Test fun duplicateFailureDoesNotConsumeTwoAttemptsAndStopCancelsRetry() {
+        val controller = Robolectric.buildService(IpSearchService::class.java).create()
+        val service = controller.get()
+        try {
+            service.onStartCommand(Intent(), 0, 1)
+            fun field(name: String) = service.javaClass.getDeclaredField(name).apply { isAccessible = true }
+            field("cyclePending").setBoolean(service, true)
+            val receiver = field("completed").get(service) as android.content.BroadcastReceiver
+            repeat(2) { receiver.onReceive(service, Intent(BarkaAssistantService.ACTION_CYCLE_COMPLETED)) }
+            assertEquals(1, field("failures").getInt(service))
+            assertTrue(IpSearchService.active)
+            service.onStartCommand(Intent(IpSearchService.STOP), 0, 2)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                .idleFor(6, java.util.concurrent.TimeUnit.SECONDS)
+            assertFalse(IpSearchService.active)
+            assertEquals(0, field("attempts").getInt(service))
+        } finally { controller.destroy() }
+    }
 }

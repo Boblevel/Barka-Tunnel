@@ -127,7 +127,7 @@
     <string name="ip_finder_select_assistant">اختر Barka Tunnel كمساعد رقمي للسماح بتغيير IP.</string>
     <string name="ip_finder_assistant_unavailable">المساعد الرقمي غير متاح على هذا الجهاز.</string>
     <string name="ip_finder_assistant_settings_hint">في التطبيقات الافتراضية، افتح المساعد الرقمي واختر Barka Tunnel.</string>
-    <string name="ip_finder_cycle_failed">يمنع هذا الهاتف تغيير IP تلقائيًا رغم اختيار المساعد. بدّل وضع الطيران يدويًا ثم حاول مجددًا.</string>
+    <string name="ip_finder_cycle_failed">لم يتم تأكيد تغيير عنوان IP. تحقّق من المساعد أو فعّل وضع الطيران ثم أوقفه يدويًا.</string>
     <string name="ip_finder_manual_airplane">فتح وضع الطيران يدويًا</string>
     <string name="ip_finder_cellular_unavailable">شبكة الهاتف غير متاحة. فعّل الشريحة وبيانات الهاتف.</string>
     <string name="ip_finder_log_started">IP Finder • بدأ البحث.</string>
@@ -289,7 +289,8 @@
     <string name="suggestions_send">إرسال اقتراحي</string>
     <string name="suggestions_checking">جارٍ التحقق من استقبال الاقتراحات…</string>
     <string name="suggestions_open">الاقتراحات مفتوحة.</string>
-    <string name="suggestions_closed">أغلقت الإدارة استقبال الاقتراحات مؤقتًا.</string>
+    <string name="suggestions_closed">الاقتراحات مغلقة مؤقتًا.</string>
+    <string name="network_retry_notice">يرجى إعادة المحاولة.</string>
     <string name="suggestions_sending">جارٍ الإرسال…</string>
     <string name="suggestions_sent">شكرًا! تم إرسال اقتراحك.</string>
     <string name="suggestions_invalid">اكتب من 3 إلى 2 000 حرف.</string>

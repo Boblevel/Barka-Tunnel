@@ -127,7 +127,7 @@
     <string name="ip_finder_select_assistant">Selecciona Barka Tunnel como asistente digital para permitir cambiar la IP.</string>
     <string name="ip_finder_assistant_unavailable">El asistente digital no está disponible en este dispositivo.</string>
     <string name="ip_finder_assistant_settings_hint">En Aplicaciones predeterminadas, abre Asistente digital y elige Barka Tunnel.</string>
-    <string name="ip_finder_cycle_failed">Este teléfono bloquea el cambio automático de IP. Cambia el modo avión manualmente y vuelve a intentarlo.</string>
+    <string name="ip_finder_cycle_failed">No se pudo confirmar el cambio de IP. Comprueba el asistente o activa y desactiva manualmente el modo avión.</string>
     <string name="ip_finder_manual_airplane">ABRIR MODO AVIÓN MANUAL</string>
     <string name="ip_finder_cellular_unavailable">Red móvil no disponible. Activa la SIM y los datos móviles.</string>
     <string name="ip_finder_log_started">IP Finder • búsqueda iniciada.</string>
@@ -289,7 +289,8 @@
     <string name="suggestions_send">Enviar mi sugerencia</string>
     <string name="suggestions_checking">Comprobando disponibilidad…</string>
     <string name="suggestions_open">Se aceptan sugerencias.</string>
-    <string name="suggestions_closed">La administración ha cerrado temporalmente las sugerencias.</string>
+    <string name="suggestions_closed">Las sugerencias están cerradas temporalmente.</string>
+    <string name="network_retry_notice">Vuelve a intentarlo.</string>
     <string name="suggestions_sending">Enviando…</string>
     <string name="suggestions_sent">¡Gracias! Tu sugerencia se ha enviado.</string>
     <string name="suggestions_invalid">Escribe entre 3 y 2 000 caracteres.</string>

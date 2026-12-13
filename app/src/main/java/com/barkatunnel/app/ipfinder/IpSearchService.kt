@@ -19,6 +19,18 @@ class IpSearchService : Service() {
     private var attempts = 0
     private var failures = 0
     private var waiting = false
+    private var cyclePending = false
+    private fun retryAfterFailure() {
+        cyclePending = false
+        failures++
+        handler.postDelayed({
+            if (!active) return@postDelayed
+            inspectIp()
+            if (!active) return@postDelayed
+            if (failures >= 3) finishSearch(getString(R.string.ip_finder_cycle_failed))
+            else nextCycle()
+        }, 5000L)
+    }
     private var readyRetries = 0
     private var registered = false
     private lateinit var cm: ConnectivityManager
@@ -26,7 +38,10 @@ class IpSearchService : Service() {
     private val stopAfterAlert = Runnable { stopSearchService() }
     private val check = Runnable { inspectIp() }
     private val cycleTimeout = Runnable {
-        if (active && !waiting) finishSearch(getString(R.string.ip_finder_cycle_failed))
+        if (active && cyclePending) {
+            BarkaAssistantService.cancelAirplaneCycle(this)
+            retryAfterFailure()
+        }
     }
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) {
@@ -38,13 +53,13 @@ class IpSearchService : Service() {
     }
     private val completed = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (!active) return
+            if (!active || !cyclePending) return
+            cyclePending = false
             handler.removeCallbacks(cycleTimeout)
             if (intent?.getBooleanExtra(BarkaAssistantService.EXTRA_CYCLE_SUCCEEDED, false) == true) {
                 waiting = true; failures = 0; inspectIp()
-                handler.postDelayed({ if (active && waiting) nextCycle() }, 30_000)
-            } else if (++failures >= 2) finishSearch(getString(R.string.ip_finder_cycle_failed))
-            else handler.postDelayed({ nextCycle() }, 5000)
+                if (active && waiting) handler.postDelayed({ if (active && waiting) nextCycle() }, 30_000)
+            } else retryAfterFailure()
         }
     }
     override fun onBind(intent: Intent?) = null
@@ -70,7 +85,7 @@ class IpSearchService : Service() {
         handler.removeCallbacks(stopAfterAlert)
         criteria = IpFinderActivity.captureCriteria(this)
         active = true; foundIp = null; attempts = 0
-        failures = 0; readyRetries = 0; waiting = false
+        failures = 0; readyRetries = 0; waiting = false; cyclePending = false
         startForeground(NOTIFICATION, notification(CHANNEL, getString(R.string.ip_finder_searching), true))
         publish(getString(R.string.ip_finder_searching))
         handler.postDelayed({ nextCycle() }, 1000)
@@ -90,11 +105,15 @@ class IpSearchService : Service() {
     private fun requestCycle() {
         if (!active) return
         if (BarkaAssistantService.requestAirplaneCycle(this)) {
+            cyclePending = true
             handler.removeCallbacks(cycleTimeout)
             handler.postDelayed(cycleTimeout, 60_000L)
             return
         }
-        if (!BarkaAssistantService.isSelected(this) || ++readyRetries >= 10) finishSearch(getString(R.string.ip_finder_cycle_failed))
+        if (++readyRetries >= 21 || (readyRetries >= 4 && !BarkaAssistantService.isSelected(this))) {
+            inspectIp()
+            if (active) finishSearch(getString(R.string.ip_finder_cycle_failed))
+        }
         else handler.postDelayed({ requestCycle() }, 1000)
     }
     private fun inspectIp() {

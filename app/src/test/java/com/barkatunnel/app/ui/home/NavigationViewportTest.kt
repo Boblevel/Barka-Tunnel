@@ -106,6 +106,12 @@ class NavigationViewportTest {
                         assertTrue(shop.width <= width)
                     }
                     if (layout == R.layout.dialog_network_selection) {
+                        val list = (root as ViewGroup).getChildAt(1) as ScrollView
+                        val back = root.findViewById<View>(R.id.networkDialogClose)
+                        assertTrue(back.parent === root.getChildAt(0))
+                        list.scrollTo(0, 10000)
+                        assertTrue(list.scrollY > 0)
+                        assertEquals(0, root.scrollY)
                         for (id in listOf(R.id.optionGlobalCheck, R.id.optionTiktokCheck, R.id.optionMoovCheck, R.id.optionOrangeCheck, R.id.optionTelecelCheck)) {
                             assertNotNull(root.findViewById<ImageView>(id).drawable)
                         }

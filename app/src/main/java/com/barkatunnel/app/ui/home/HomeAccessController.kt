@@ -94,10 +94,11 @@ class HomeAccessController private constructor(
                 )
                 HomeAccessSnapshotStore.saveRefresh(context, state, generation)
             } catch (e: Exception) {
-                HomeAccessSnapshotStore.restore(context) ?: HomeAccessState(
+                HomeAccessSnapshotStore.restore(context)?.copy(syncPending = true) ?: HomeAccessState(
                     allowed = false,
                     remainingSeconds = 0L,
-                    label = e.message ?: "Serveur indisponible"
+                    label = e.message ?: "Serveur indisponible",
+                    syncPending = true
                 )
             }
         },

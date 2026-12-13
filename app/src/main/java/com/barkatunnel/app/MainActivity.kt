@@ -224,18 +224,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        private var validatedNetwork: Network? = null
         override fun onAvailable(network: Network) {
+            mainHandler.post(retryAccess)
             refreshNetworkIpAsync()
             ensureInitialRemoteSync()
             maybeSyncVpnProfiles()
         }
-        override fun onLost(network: Network) = refreshNetworkIpAsync()
+        override fun onLost(network: Network) {
+            if (network == validatedNetwork) validatedNetwork = null
+            refreshNetworkIpAsync()
+        }
         override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
             refreshNetworkIpAsync()
             if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) {
                 ensureInitialRemoteSync()
             }
             if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
+                if (validatedNetwork != network) {
+                    validatedNetwork = network
+                    mainHandler.post(retryAccess)
+                }
                 if (isInitialRemoteSyncComplete()) {
                     refreshVpnServices(force = true)
                     if (::updateCoordinator.isInitialized) {
@@ -244,7 +253,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     ensureInitialRemoteSync()
                 }
-            }
+            } else if (network == validatedNetwork) validatedNetwork = null
         }
         override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) = refreshNetworkIpAsync()
     }
@@ -659,6 +668,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        mainHandler.removeCallbacks(retryAccess)
         homePageResumed = false
         if (::timerController.isInitialized) timerController.stop()
         vpnStateReconciliationActive = false
@@ -671,6 +681,7 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         homePageResumed = true
+        accessRetries = 0
         if (::timerController.isInitialized) timerController.start()
         vpnStateReconciliationActive = true
         mainHandler.removeCallbacks(networkIpRefreshRunnable)
@@ -696,7 +707,7 @@ class MainActivity : AppCompatActivity() {
             ) {
                 BarkaVpnService.cancelConnectingNotification(this)
             }
-            restoreAccessSnapshot()
+            if (!accessRefreshInProgress.get()) restoreAccessSnapshot()
             refreshHomeState()
             if (isInitialRemoteSyncComplete()) {
                 refreshVpnServices(force = true)
@@ -713,6 +724,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(retryAccess)
         mainHandler.removeCallbacks(foregroundUpdatePoll)
         vpnStateReconciliationActive = false
         mainHandler.removeCallbacks(networkIpRefreshRunnable)
@@ -813,9 +825,16 @@ class MainActivity : AppCompatActivity() {
         timerController.syncAccessRemaining(cached.remainingSeconds)
     }
 
+    private var accessRetries = 0
+    private val retryAccess = Runnable {
+        if (homePageResumed && !isFinishing && !isDestroyed &&
+            homeController?.currentState()?.access?.syncPending == true) refreshHomeState()
+    }
+
     private fun refreshHomeState() {
         val controller = homeController ?: return
         if (!accessRefreshInProgress.compareAndSet(false, true)) return
+        mainHandler.removeCallbacks(retryAccess)
         val activationGeneration = HomeAccessSnapshotStore.activationGeneration
 
         Thread {
@@ -832,6 +851,10 @@ class MainActivity : AppCompatActivity() {
                         handleHomeResult(accessResult)
 
                         if (accessResult is HomeControllerResult.State) {
+                            if (!accessResult.value.access.syncPending) accessRetries = 0
+                            else if (homePageResumed && accessRetries < 3) {
+                                mainHandler.postDelayed(retryAccess, 1500L shl (accessRetries++))
+                            }
                             timerController.syncAccessRemaining(
                                 controller.currentState().access.remainingSeconds
                             )

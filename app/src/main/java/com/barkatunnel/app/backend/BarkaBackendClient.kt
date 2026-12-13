@@ -45,7 +45,7 @@ class BarkaBackendClient(context: Context) {
             payload = JSONObject().put("device_id", deviceId),
             socksPort = socksPort
         )
-        if (socksPort != null && body.opt("allowed") !is Boolean) {
+        if (body.opt("allowed") !is Boolean) {
             throw BarkaBackendException("Réponse de contrôle d’accès invalide.")
         }
         return parseAccess(body)
@@ -353,7 +353,16 @@ class BarkaBackendClient(context: Context) {
     }
 
     private fun post(path: String, payload: JSONObject, socksPort: Int? = null): JSONObject {
-        if (socksPort != null) return TunnelControlTransport.request(BASE_URL + path, payload, socksPort)
+        if (socksPort != null) {
+            try {
+                return TunnelControlTransport.request(BASE_URL + path, payload, socksPort)
+            } catch (error: BarkaBackendException) {
+                if (path != "/v1/vpn/profile") throw error
+                val message = error.message ?: throw error
+                if (!isUnavailableNotice(message)) throw error
+                throw BarkaBackendException(cleanMessage(message))
+            }
+        }
         val connection = (URL(BASE_URL + path).openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = "POST"
@@ -394,7 +403,13 @@ class BarkaBackendClient(context: Context) {
         }
     }
 
+    private fun isUnavailableNotice(message: String) =
+        message.trim().trimEnd('.') == "Service VPN temporairement indisponible pour ce réseau"
+
     private fun cleanMessage(message: String): String {
+        if (isUnavailableNotice(message)) {
+            return appContext.getString(com.barkatunnel.app.R.string.network_retry_notice)
+        }
         return message.replace(Regex("(?i)saspay"), "service de paiement")
     }
 }
