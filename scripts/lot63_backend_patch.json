@@ -1,0 +1,30 @@
+[
+  {
+    "file": "main.py",
+    "old": [
+      "    init_db()\n"
+    ],
+    "new": "    init_db()\n    with transaction() as cx:\n        cx.execute(\"\"\"CREATE TABLE IF NOT EXISTS app_announcements(\n            id INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT UNIQUE NOT NULL,\n            title TEXT NOT NULL, message TEXT NOT NULL, created INTEGER NOT NULL)\"\"\")\n"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "@app.get(\n    \"/v1/admin/app-update\","
+    ],
+    "new": "from pydantic import BaseModel as AnnouncementModel, Field as AnnouncementField\n\n\nclass AnnouncementRequest(AnnouncementModel):\n    request_id: uuid.UUID\n    title: str = AnnouncementField(min_length=1, max_length=80)\n    message: str = AnnouncementField(min_length=1, max_length=500)\n\n\n@app.post(\"/v1/admin/announcements\", dependencies=[Depends(require_admin)])\ndef publish_announcement(body: AnnouncementRequest):\n    title, message = body.title.strip(), body.message.strip()\n    if not title or not message:\n        raise HTTPException(422, \"Titre et message obligatoires\")\n    key = str(body.request_id)\n    with transaction() as cx:\n        now = cx.execute(\"SELECT CAST(strftime('%s','now') AS INTEGER)\").fetchone()[0]\n        old = cx.execute(\"SELECT * FROM app_announcements WHERE request_id=?\", (key,)).fetchone()\n        if old:\n            if (old[\"title\"], old[\"message\"]) != (title, message):\n                raise HTTPException(409, \"Identifiant déjà utilisé\")\n            return {\"id\": old[\"id\"]}\n        cx.execute(\"DELETE FROM app_announcements WHERE created <= ?\", (now - 604800,))\n        result = cx.execute(\"INSERT INTO app_announcements(request_id,title,message,created) VALUES(?,?,?,?)\",\n                            (key, title, message, now))\n        return {\"id\": result.lastrowid}\n\n\n@app.get(\"/v1/announcements\")\ndef read_announcements(response: Response):\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    cx = connect()\n    try:\n        rows = cx.execute(\"SELECT id,title,message FROM app_announcements \"\n                          \"WHERE created > strftime('%s','now') - 604800 ORDER BY id\")\n        return {\"messages\": [dict(row) for row in rows]}\n    finally:\n        cx.close()\n\n\n@app.get(\n    \"/v1/admin/app-update\","
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "<section class=\"page\" data-page=\"update\">"
+    ],
+    "new": "<section class=\"page\" data-page=\"update\"><section class=\"card\">\n<div class=\"title\">Notifications aux utilisateurs</div>\n<p>Annonce publique pendant 7 jours. Réception à la prochaine synchronisation sur les appareils compatibles autorisés. Ne partagez aucune donnée privée.</p>\n<label for=\"noticeTitle\">Titre</label><input id=\"noticeTitle\" maxlength=\"80\" placeholder=\"Barka Tunnel\">\n<label for=\"noticeBody\">Message</label><textarea id=\"noticeBody\" rows=\"4\" maxlength=\"500\" style=\"width:100%;box-sizing:border-box;resize:vertical\" placeholder=\"Votre message aux utilisateurs\"></textarea>\n<button type=\"button\" id=\"noticeSend\" onclick=\"publishNotice()\">ENVOYER À TOUS</button>\n<div id=\"noticeStatus\" role=\"status\" aria-live=\"polite\"></div></section>\n"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "async function saveUpdate(){"
+    ],
+    "new": "let pendingNotice;\nasync function publishNotice(){\n const button=$('noticeSend'),info=$('noticeStatus'),t=$('noticeTitle'),m=$('noticeBody');\n if(button.disabled)return;\n const title=t.value.trim(),message=m.value.trim();\n if(!title||!message){info.textContent='Saisissez un titre et un message.';return}\n if(!confirm('Envoyer à tous les utilisateurs ?\\n\\n'+title+'\\n'+message))return;\n if(!pendingNotice||pendingNotice.title!==title||pendingNotice.message!==message){\n   const request_id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');\n   pendingNotice={title,message,request_id};\n }\n button.disabled=t.disabled=m.disabled=true;\n info.textContent='Publication en cours…';\n try{\n   const result=await api('/v1/admin/announcements',{method:'POST',body:JSON.stringify(pendingNotice)});\n   if(!result.id)throw Error();\n   info.textContent='Annonce publiée. Réception à la prochaine synchronisation.';\n   t.value=m.value='';pendingNotice=null;\n }catch{info.textContent='Publication non confirmée. Réessayez sans modifier le texte.'}\n finally{button.disabled=t.disabled=m.disabled=false}\n}\nasync function saveUpdate(){"
+  }
+]

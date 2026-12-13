@@ -102,6 +102,8 @@ class BarkaBackendClient(context: Context) {
 
     fun shareLink(): String = getObject("/v1/share-link", BarkaVpnService.connectedSocksPort()).getString("url")
 
+    fun announcements() = getObject("/v1/announcements", BarkaVpnService.connectedSocksPort()).getJSONArray("messages")
+
     fun videoGuides(): JSONObject = getObject("/v1/video-guides", BarkaVpnService.connectedSocksPort())
 
     fun getPricing(): JSONObject = getObject("/v1/pricing", BarkaVpnService.connectedSocksPort())

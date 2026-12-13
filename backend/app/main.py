@@ -138,6 +138,10 @@ from .vpn_profiles import (
 async def lifespan(_: FastAPI):
     settings.validate_runtime()
     init_db()
+    with transaction() as cx:
+        cx.execute("""CREATE TABLE IF NOT EXISTS app_announcements(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT UNIQUE NOT NULL,
+            title TEXT NOT NULL, message TEXT NOT NULL, created INTEGER NOT NULL)""")
     task = asyncio.create_task(gateway.reconcile_worker())
     try:
         yield
@@ -842,6 +846,46 @@ def reseller_filter_delete(body: FilterRequest, account: dict = Depends(require_
 @app.get("/v1/admin/resellers/{reseller_id}/details", dependencies=[Depends(require_admin)])
 def admin_reseller_details(reseller_id: int):
     return reseller_details(reseller_id)
+
+
+from pydantic import BaseModel as AnnouncementModel, Field as AnnouncementField
+
+
+class AnnouncementRequest(AnnouncementModel):
+    request_id: uuid.UUID
+    title: str = AnnouncementField(min_length=1, max_length=80)
+    message: str = AnnouncementField(min_length=1, max_length=500)
+
+
+@app.post("/v1/admin/announcements", dependencies=[Depends(require_admin)])
+def publish_announcement(body: AnnouncementRequest):
+    title, message = body.title.strip(), body.message.strip()
+    if not title or not message:
+        raise HTTPException(422, "Titre et message obligatoires")
+    key = str(body.request_id)
+    with transaction() as cx:
+        now = cx.execute("SELECT CAST(strftime('%s','now') AS INTEGER)").fetchone()[0]
+        old = cx.execute("SELECT * FROM app_announcements WHERE request_id=?", (key,)).fetchone()
+        if old:
+            if (old["title"], old["message"]) != (title, message):
+                raise HTTPException(409, "Identifiant déjà utilisé")
+            return {"id": old["id"]}
+        cx.execute("DELETE FROM app_announcements WHERE created <= ?", (now - 604800,))
+        result = cx.execute("INSERT INTO app_announcements(request_id,title,message,created) VALUES(?,?,?,?)",
+                            (key, title, message, now))
+        return {"id": result.lastrowid}
+
+
+@app.get("/v1/announcements")
+def read_announcements(response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    cx = connect()
+    try:
+        rows = cx.execute("SELECT id,title,message FROM app_announcements "
+                          "WHERE created > strftime('%s','now') - 604800 ORDER BY id")
+        return {"messages": [dict(row) for row in rows]}
+    finally:
+        cx.close()
 
 
 @app.get(

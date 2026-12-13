@@ -214,6 +214,8 @@ object RemoteUpdateScheduler {
             .build()
         val workManager = WorkManager.getInstance(context.applicationContext)
 
+        workManager.enqueueUniquePeriodicWork("barka_announcements_periodic", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<AnnouncementWorker>(15, TimeUnit.MINUTES).setConstraints(constraints).build())
         val periodic = PeriodicWorkRequestBuilder<RemoteUpdateWorker>(15, TimeUnit.MINUTES)
             .setConstraints(constraints)
             .build()
@@ -229,6 +231,8 @@ object RemoteUpdateScheduler {
     fun requestNow(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         val workManager = WorkManager.getInstance(context.applicationContext)
+        workManager.enqueueUniqueWork("barka_announcements_now", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<AnnouncementWorker>().setConstraints(constraints).build())
         val immediate = OneTimeWorkRequestBuilder<RemoteUpdateWorker>()
             .setConstraints(constraints)
             .build()
