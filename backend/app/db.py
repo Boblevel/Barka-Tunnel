@@ -396,6 +396,15 @@ def init_db() -> None:
                     FROM vpn_profiles WHERE network_id=?""", (target, label, now, source))
             from .orange_v2_repair import repair as repair_orange_v2
             repair_orange_v2(cx, now)
+            # V3 services start disabled, with no credentials copied from other profiles.
+            cx.executemany(
+                """INSERT OR IGNORE INTO vpn_profiles(
+                    network_id, display_name, protocol, enabled, maintenance,
+                    priority, version, config_json, updated_at)
+                    VALUES(?,?,?,0,0,1,1,'{}',?)""",
+                [("moov_bf_v3", "MOOV-AFRICA BF V3", "SLOWDNS", now),
+                 ("orange_bf_v3", "ORANGE BF V3", "VLESS", now)],
+            )
             cx.execute(
                 """
                 INSERT OR IGNORE INTO app_update(

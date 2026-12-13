@@ -22,7 +22,7 @@ const cert=box.querySelector('[data-config-key="verify_cert_name"]');cert.value=
 host=box.querySelector('[data-config-key="host"]');host.value='new.example';host.events.input();
 assert.equal(cert.value,'independent.example');assert.equal(JSON.parse(json.value).verify_cert_name,'independent.example');
 // Orange editors must not expose Global controls or erase saved settings.
-for(const id of ['orange_bf','orange_bf_v2']){
+for(const id of ['orange_bf','orange_bf_v2','orange_bf_v3']){
  el.dataset.id=id;
  const original=JSON.stringify({...bank.am2_d3,proxy_host:'keep.example',proxy_port:8080,proxy_headers:{Test:'kept'},proxy_payload:'kept',mux:true});
  json.value=original;ctx.refreshProtocolFields(el);

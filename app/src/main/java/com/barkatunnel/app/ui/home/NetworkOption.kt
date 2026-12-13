@@ -8,8 +8,10 @@ data class NetworkOption(
         val ALL = listOf(
             NetworkOption("moov_bf", "MOOV-AFRICA BF"),
             NetworkOption("moov_bf_v2", "MOOV-AFRICA BF V2"),
+            NetworkOption("moov_bf_v3", "MOOV-AFRICA BF V3"),
             NetworkOption("orange_bf", "ORANGE BF"),
             NetworkOption("orange_bf_v2", "ORANGE BF V2"),
+            NetworkOption("orange_bf_v3", "ORANGE BF V3"),
             NetworkOption("telecel_bf", "TELECEL BF"),
             NetworkOption("moov_tiktok", "MOOV FORFAIT TIKTOK"),
             NetworkOption("global_world", "GLOBAL MONDIAL")

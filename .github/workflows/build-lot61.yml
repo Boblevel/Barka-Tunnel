@@ -1,4 +1,4 @@
-name: LOT63 - notifications Barka Tunnel
+name: LOT64 - Moov et Orange V3
 on:
   push:
     branches: [validation/lot61-145]
@@ -41,7 +41,7 @@ jobs:
           node --test backend/tests/panel*.test.cjs
           python -m playwright install --with-deps chromium
           python backend/tests/panel_navigation61.py
-          python scripts/test_lot63_deploy.py
+          python scripts/test_lot64_deploy.py
 
       - name: Préparer les moteurs natifs C6
         shell: bash
@@ -179,8 +179,8 @@ jobs:
           BARKA_VPS_SSH_KEY: ${{ secrets.BARKA_VPS_SSH_KEY }}
           BARKA_VPS_PORT: ${{ secrets.BARKA_VPS_PORT }}
           BARKA_VPS_KNOWN_HOSTS: ${{ secrets.BARKA_VPS_KNOWN_HOSTS }}
-        run: bash scripts/lot63_publish.sh
+        run: bash scripts/lot64_publish.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: BarkaTunnel-LOT63-VPS
+          name: BarkaTunnel-LOT64-VPS
           path: BarkaTunnel-VPS.txt

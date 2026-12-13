@@ -8,9 +8,11 @@ from .services import access_state, iso, now_ts
 EXPECTED_PROTOCOL = {
     "moov_bf": "SLOWDNS",
         "moov_bf_v2": "SLOWDNS",
+    "moov_bf_v3": "SLOWDNS",
     "moov_tiktok": "SSH_TLS",
     "orange_bf": "VLESS",
         "orange_bf_v2": "VLESS",
+    "orange_bf_v3": "VLESS",
     "telecel_bf": "UDP",
     "global_world": "VLESS",
 }
@@ -93,6 +95,46 @@ def list_admin_profiles() -> list[dict]:
     return result
 
 
+def validate_v3(network_id, protocol, config):
+    """Persist form defaults and reject missing Android connection fields."""
+    if network_id not in ("moov_bf_v3", "orange_bf_v3"):
+        return
+    def field(*keys):
+        for key in keys:
+            value = config.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        raise ValueError("Champ obligatoire manquant • " + keys[0])
+    if protocol == "SLOWDNS":
+        field("host", "server_ip")
+        field("ssh_domain", "ssh_host")
+        field("username")
+        field("password")
+        field("nameserver", "name_server", "ns", "tunnel_domain")
+        field("dns_public_key", "dnstt_public_key", "public_key", "publicKey")
+        if not any(k in config for k in ("dns", "dns_server", "dns_resolver")):
+            config["dns"] = "1.1.1.1"
+        field("dns", "dns_server", "dns_resolver")
+        port = config.setdefault("ssh_port", config.get("port", 22))
+    elif protocol == "VLESS" and not config.get("uri"):
+        import re
+        for key in ("address", "host", "sni"):
+            field(key)
+        if not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", field("uuid")):
+            raise ValueError("UUID VLESS invalide.")
+        config.setdefault("network", "ws")
+        config.setdefault("security", "tls")
+        config.setdefault("path", "/")
+        field("path")
+        if field("network").lower() != "ws" or field("security").lower() not in ("tls", "none"):
+            raise ValueError("Transport ou sécurité VLESS invalide.")
+        port = config.setdefault("port", 443)
+    else:
+        return
+    if not str(port).isascii() or not str(port).isdigit() or not 1 <= int(port) <= 65535:
+        raise ValueError("Port du serveur invalide.")
+
+
 def upsert_admin_profile(payload: dict) -> dict:
     network_id = str(payload["network_id"])
     protocol = str(payload["protocol"]).upper()
@@ -111,6 +153,8 @@ def upsert_admin_profile(payload: dict) -> dict:
     if payload.get("enabled") and not config:
         raise ValueError("Impossible d'activer un service sans configuration.")
 
+    if payload.get("enabled"):
+        validate_v3(network_id, protocol, config)
     if protocol == "SSH_TLS" and config:
         validate_tls_config(config)
     if protocol == "VLESS" and config:

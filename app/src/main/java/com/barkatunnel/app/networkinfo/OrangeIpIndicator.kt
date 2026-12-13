@@ -14,6 +14,6 @@ object OrangeIpIndicator {
     }
 
     fun enabledFor(context: Context, networkId: String?): Boolean =
-        networkId !in listOf("orange_bf", "orange_bf_v2") ||
+        networkId !in listOf("orange_bf", "orange_bf_v2", "orange_bf_v3") ||
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("enabled", true)
 }

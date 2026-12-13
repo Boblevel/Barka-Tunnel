@@ -24,7 +24,7 @@ class DraftSave(BaseModel):
 
 class DraftApply(BaseModel):
     revision: str = Field(min_length=64, max_length=64)
-    network_ids: list[str] | None = Field(default=None, min_length=1, max_length=7)
+    network_ids: list[str] | None = Field(default=None, min_length=1, max_length=len(EXPECTED_PROTOCOL))
 
 
 def _snapshot(cx):
@@ -75,6 +75,12 @@ def _validate(profile):
         except ValueError as error: raise HTTPException(400, str(error)) from error
     if payload["enabled"] and not config:
         raise HTTPException(400, "Impossible d'activer un service sans configuration.")
+    if payload["enabled"] and payload["network_id"] in ("moov_bf_v3", "orange_bf_v3"):
+        from .vpn_profiles import validate_v3
+        try:
+            validate_v3(payload["network_id"], payload["protocol"], config)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
     if payload["enabled"] and payload["protocol"] == "SLOWDNS":
         pub = config.get("dns_public_key") or config.get("dnstt_public_key") or config.get("public_key") or config.get("publicKey")
         ns = config.get("nameserver") or config.get("name_server") or config.get("ns")

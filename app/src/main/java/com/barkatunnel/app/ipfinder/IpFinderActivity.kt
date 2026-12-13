@@ -530,11 +530,11 @@ class IpFinderActivity : AppCompatActivity() {
 
         private fun usesOrangeRules(context: Context): Boolean =
             context.getSharedPreferences("barka_home_preferences", Context.MODE_PRIVATE)
-                .getString("selected_network_id", null) in listOf("orange_bf", "orange_bf_v2")
+                .getString("selected_network_id", null) in listOf("orange_bf", "orange_bf_v2", "orange_bf_v3")
 
         private fun usesMoovRules(context: Context): Boolean =
             context.getSharedPreferences("barka_home_preferences", Context.MODE_PRIVATE)
-                .getString("selected_network_id", null) in listOf("moov_bf", "moov_bf_v2")
+                .getString("selected_network_id", null) in listOf("moov_bf", "moov_bf_v2", "moov_bf_v3")
 
         private fun loadSearchPattern(context: Context): String =
             if (usesMoovRules(context)) "10.100–10.255" else OrangeIpPolicy.PATTERNS

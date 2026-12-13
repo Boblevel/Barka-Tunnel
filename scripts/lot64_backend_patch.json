@@ -1,0 +1,93 @@
+[
+  {
+    "file": "db.py",
+    "old": [
+      "            repair_orange_v2(cx, now)\n"
+    ],
+    "new": "            repair_orange_v2(cx, now)\n            # V3 services start disabled, with no credentials copied from other profiles.\n            cx.executemany(\n                \"\"\"INSERT OR IGNORE INTO vpn_profiles(\n                    network_id, display_name, protocol, enabled, maintenance,\n                    priority, version, config_json, updated_at)\n                    VALUES(?,?,?,0,0,1,1,'{}',?)\"\"\",\n                [(\"moov_bf_v3\", \"MOOV-AFRICA BF V3\", \"SLOWDNS\", now),\n                 (\"orange_bf_v3\", \"ORANGE BF V3\", \"VLESS\", now)],\n            )\n"
+  },
+  {
+    "file": "models.py",
+    "old": [
+      "\"moov_bf_v2\","
+    ],
+    "new": "\"moov_bf_v2\", \"moov_bf_v3\","
+  },
+  {
+    "file": "vpn_profiles.py",
+    "old": [
+      "        \"moov_bf_v2\": \"SLOWDNS\","
+    ],
+    "new": "        \"moov_bf_v2\": \"SLOWDNS\",\n    \"moov_bf_v3\": \"SLOWDNS\","
+  },
+  {
+    "file": "models.py",
+    "old": [
+      "\"orange_bf_v2\","
+    ],
+    "new": "\"orange_bf_v2\", \"orange_bf_v3\","
+  },
+  {
+    "file": "vpn_profiles.py",
+    "old": [
+      "        \"orange_bf_v2\": \"VLESS\","
+    ],
+    "new": "        \"orange_bf_v2\": \"VLESS\",\n    \"orange_bf_v3\": \"VLESS\","
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "const variants=['moov_bf_v2','orange_bf_v2'];const list=data.profiles.filter(p=>!variants.includes(p.network_id)).flatMap(p=>{const v=data.profiles.find(v=>v.network_id===p.network_id+'_v2'&&variants.includes(v.network_id));return v?[p,v]:[p]});"
+    ],
+    "new": "const byId=new Map(data.profiles.map(p=>[p.network_id,p]));\nconst families=['moov_bf','orange_bf'];\nconst list=data.profiles.flatMap(p=>{\n const id=p.network_id;\n if(families.includes(id))return [p,byId.get(id+'_v2'),byId.get(id+'_v3')].filter(Boolean);\n if(families.some(base=>byId.has(base)&&(id===base+'_v2'||id===base+'_v3')))return [];\n return [p];\n});"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "if(['orange_bf','orange_bf_v2'].includes(el.dataset.id)"
+    ],
+    "new": "if(['orange_bf','orange_bf_v2','orange_bf_v3'].includes(el.dataset.id)"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "if(protocol==='VLESS'&&!['orange_bf','orange_bf_v2'].includes(el.dataset.id)"
+    ],
+    "new": "if(protocol==='VLESS'&&!['orange_bf','orange_bf_v2','orange_bf_v3'].includes(el.dataset.id)"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "Orange BF et Orange BF V2</label>"
+    ],
+    "new": "Orange BF, Orange BF V2 et Orange BF V3</label>"
+  },
+  {
+    "file": "vpn_drafts.py",
+    "old": [
+      "min_length=1, max_length=7)"
+    ],
+    "new": "min_length=1, max_length=len(EXPECTED_PROTOCOL))"
+  },
+  {
+    "file": "vpn_profiles.py",
+    "old": [
+      "def upsert_admin_profile(payload: dict) -> dict:"
+    ],
+    "new": "def validate_v3(network_id, protocol, config):\n    \"\"\"Persist form defaults and reject missing Android connection fields.\"\"\"\n    if network_id not in (\"moov_bf_v3\", \"orange_bf_v3\"):\n        return\n    def field(*keys):\n        for key in keys:\n            value = config.get(key)\n            if isinstance(value, str) and value.strip():\n                return value.strip()\n        raise ValueError(\"Champ obligatoire manquant • \" + keys[0])\n    if protocol == \"SLOWDNS\":\n        field(\"host\", \"server_ip\")\n        field(\"ssh_domain\", \"ssh_host\")\n        field(\"username\")\n        field(\"password\")\n        field(\"nameserver\", \"name_server\", \"ns\", \"tunnel_domain\")\n        field(\"dns_public_key\", \"dnstt_public_key\", \"public_key\", \"publicKey\")\n        if not any(k in config for k in (\"dns\", \"dns_server\", \"dns_resolver\")):\n            config[\"dns\"] = \"1.1.1.1\"\n        field(\"dns\", \"dns_server\", \"dns_resolver\")\n        port = config.setdefault(\"ssh_port\", config.get(\"port\", 22))\n    elif protocol == \"VLESS\" and not config.get(\"uri\"):\n        import re\n        for key in (\"address\", \"host\", \"sni\"):\n            field(key)\n        if not re.fullmatch(r\"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}\", field(\"uuid\")):\n            raise ValueError(\"UUID VLESS invalide.\")\n        config.setdefault(\"network\", \"ws\")\n        config.setdefault(\"security\", \"tls\")\n        config.setdefault(\"path\", \"/\")\n        field(\"path\")\n        if field(\"network\").lower() != \"ws\" or field(\"security\").lower() not in (\"tls\", \"none\"):\n            raise ValueError(\"Transport ou sécurité VLESS invalide.\")\n        port = config.setdefault(\"port\", 443)\n    else:\n        return\n    if not str(port).isascii() or not str(port).isdigit() or not 1 <= int(port) <= 65535:\n        raise ValueError(\"Port du serveur invalide.\")\n\n\ndef upsert_admin_profile(payload: dict) -> dict:"
+  },
+  {
+    "file": "vpn_profiles.py",
+    "old": [
+      "    if protocol == \"SSH_TLS\" and config:\n"
+    ],
+    "new": "    if payload.get(\"enabled\"):\n        validate_v3(network_id, protocol, config)\n    if protocol == \"SSH_TLS\" and config:\n"
+  },
+  {
+    "file": "vpn_drafts.py",
+    "old": [
+      "    if payload[\"enabled\"] and payload[\"protocol\"] == \"SLOWDNS\":\n"
+    ],
+    "new": "    if payload[\"enabled\"] and payload[\"network_id\"] in (\"moov_bf_v3\", \"orange_bf_v3\"):\n        from .vpn_profiles import validate_v3\n        try:\n            validate_v3(payload[\"network_id\"], payload[\"protocol\"], config)\n        except ValueError as error:\n            raise HTTPException(400, str(error)) from error\n    if payload[\"enabled\"] and payload[\"protocol\"] == \"SLOWDNS\":\n"
+  }
+]

@@ -27,7 +27,7 @@ class MoovPolicy150Test {
     @Test fun selectedProfileAndCapturedSearchKeepOperatorRulesSeparate() {
         val context=RuntimeEnvironment.getApplication()
         val prefs=context.getSharedPreferences("barka_home_preferences",Context.MODE_PRIVATE)
-        for (id in listOf("moov_bf","moov_bf_v2")) {
+        for (id in listOf("moov_bf","moov_bf_v2","moov_bf_v3")) {
             prefs.edit().putString("selected_network_id",id).commit()
             assertTrue(IpFinderActivity.isIpCompatible(context,"10.100.5.8"))
             assertFalse(IpFinderActivity.isIpCompatible(context,"100.80.5.8"))
@@ -36,7 +36,7 @@ class MoovPolicy150Test {
             assertTrue(captured.matches("10.100.5.8"))
             assertFalse(captured.matches("100.80.5.8"))
         }
-        for(id in listOf("orange_bf","orange_bf_v2")) {
+        for(id in listOf("orange_bf","orange_bf_v2","orange_bf_v3")) {
             prefs.edit().putString("selected_network_id",id).commit()
             assertFalse(IpFinderActivity.isIpCompatible(context,"10.100.5.8"))
             for(prefix in listOf("10.46","10.41","10.77")+(80..89).map{"100.$it"})
