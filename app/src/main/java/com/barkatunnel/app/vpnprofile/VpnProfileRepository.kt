@@ -30,7 +30,7 @@ class VpnProfileRepository(
     private val connectivityManager = appContext
         .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
-    fun refreshCatalog(): VpnProfileSyncResult = synchronized(SYNC_LOCK) {
+    fun refreshCatalog(requestedProfile: String? = null): VpnProfileSyncResult = synchronized(SYNC_LOCK) {
         return@synchronized try {
             val profiles = backendClient.getVpnCatalog()
                 .mapNotNull { item ->
@@ -52,9 +52,12 @@ class VpnProfileRepository(
                 }
                 .sortedWith(compareBy<VpnProfileMeta> { it.priority }.thenBy { it.networkId })
 
+            val snapshots = mutableMapOf<String, VpnProfile?>()
             profiles.forEach { meta ->
                 synchronized(PROFILE_WRITE_LOCK) {
-                    val cachedVersion = secureStore.cachedVersion(meta.networkId)
+                    val snapshot = secureStore.load(meta.networkId)
+                    snapshots[meta.networkId] = snapshot
+                    val cachedVersion = snapshot?.version ?: 0
                     if (meta.version >= maxOf(cachedVersion, secureStore.requiredVersion(meta.networkId))) {
                         secureStore.setMaintenance(meta.networkId, meta.maintenance || !meta.enabled)
                         if (meta.version > cachedVersion) secureStore.markRequiredVersion(meta.networkId, meta.version)
@@ -63,19 +66,29 @@ class VpnProfileRepository(
             }
 
             val enabledProfiles = profiles.filter { it.enabled && !it.maintenance }
+                .sortedByDescending { it.networkId == requestedProfile }
+            if (requestedProfile != null && enabledProfiles.none { it.networkId == requestedProfile })
+                return@synchronized VpnProfileSyncResult.Error("Réseau sélectionné indisponible.")
             var downloadedCount = 0
             var updatedCount = 0
             var lastError: Exception? = null
             enabledProfiles.forEach { meta ->
                 try {
-                    val before = secureStore.cachedVersion(meta.networkId)
-                    val cached = secureStore.load(meta.networkId)
-                    if (cached == null || cached.protocol != meta.protocol || cached.version != meta.version || !isUsable(meta.networkId, cached)) {
-                        fetchAndCache(meta.networkId)
+                    val cached = snapshots[meta.networkId]
+                    val before = cached?.version ?: 0
+                    if (meta.networkId == requestedProfile ||
+                        cached == null || cached.protocol != meta.protocol || cached.version != meta.version || !isUsable(meta.networkId, cached)) {
+                        val received = fetchAndCache(meta.networkId)
+                        if (meta.networkId == requestedProfile) {
+                            val label = if (requestedProfile == "orange_bf_v3") "Orange V3" else "Profil sélectionné"
+                            AppLogStore.add(appContext, "$label • version ${received.version} reçue et vérifiée")
+                        }
                     }
                     downloadedCount += 1
                     if (meta.version > before) updatedCount += 1
                 } catch (error: Exception) {
+                    if (meta.networkId == "orange_bf_v3") AppLogStore.add(appContext,
+                        "Orange V3 • synchronisation non confirmée • version demandée ${meta.version}")
                     lastError = error
                 }
             }
@@ -89,9 +102,6 @@ class VpnProfileRepository(
 
             // A broken profile must not lock out every other operator at first install.
             // Required versions still prevent fallback to an outdated configuration.
-            if (downloadedCount < enabledProfiles.size) {
-                AppLogStore.add(appContext, "Synchronisation partielle • $downloadedCount/${enabledProfiles.size} profils disponibles.")
-            }
             secureStore.markSuccessfulSync()
             installStatePreferences.edit()
                 .putString(KEY_SUCCESSFUL_SYNC_INSTALL_ID, currentInstallId())
@@ -157,6 +167,8 @@ class VpnProfileRepository(
         System.currentTimeMillis() - secureStore.lastSuccessfulSyncAt() >= maxAgeMillis
 
     private fun reportLoadedProfile(profile: VpnProfile, source: String): VpnProfile {
+        if (profile.networkId == "orange_bf_v3") AppLogStore.add(appContext,
+            "Orange V3 • version ${profile.version} • $source")
         if (profile.protocol == VpnProfileProtocol.VLESS) runCatching {
             AppLogStore.add(appContext,
                 "Diagnostic VPN • profil VLESS utilisé • réseau=${profile.networkId} • version=${profile.version} • source=$source • configuration=${com.barkatunnel.app.vpnc6.ConnectionDiagnostics.fingerprint(profile.configJson)} • lot=51.")

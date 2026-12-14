@@ -45,8 +45,8 @@ internal object TunnelControlTransport {
             .build()
     }
 
-    fun request(url: String, payload: JSONObject?, socksPort: Int): JSONObject {
-        val text = requestText(url, payload, socksPort)
+    fun request(url: String, payload: JSONObject?, socksPort: Int, startup: Boolean = false): JSONObject {
+        val text = requestText(url, payload, socksPort, startup)
         return try { JSONObject(text) } catch (error: JSONException) {
             throw ControlTrace().apply { stage = "JSON" }.failure(error)
         }
@@ -59,7 +59,7 @@ internal object TunnelControlTransport {
         }
     }
 
-    private fun requestText(url: String, payload: JSONObject?, socksPort: Int): String {
+    private fun requestText(url: String, payload: JSONObject?, socksPort: Int, startup: Boolean = false): String {
         require(socksPort in 1..65535)
         val trace = ControlTrace()
         val request = Request.Builder().url(url)
@@ -71,7 +71,10 @@ internal object TunnelControlTransport {
         require(request.url.isHttps) { "HTTPS requis pour le contrôle d’accès." }
         val client = clientFor(socksPort)
         try {
-            client.newCall(request).execute().use { response ->
+            val call = client.newCall(request)
+            // Bound only the first VLESS access check. Payments and subsequent calls keep their own budgets.
+            if (startup) call.timeout().timeout(12, TimeUnit.SECONDS)
+            call.execute().use { response ->
                 trace.stage = "lecture HTTP ${response.code}"
                 val body = response.body ?: throw IOException("Réponse serveur vide")
                 val source = body.source()
@@ -86,6 +89,9 @@ internal object TunnelControlTransport {
         } catch (error: BarkaBackendException) {
             throw error
         } catch (error: Exception) {
+            if (startup && error is java.io.InterruptedIOException && error.message == "timeout" &&
+                !Thread.currentThread().isInterrupted && error.cause !is javax.net.ssl.SSLException)
+                throw BarkaBackendException("Délai de contrôle dépassé", true)
             throw trace.failure(error)
         }
     }

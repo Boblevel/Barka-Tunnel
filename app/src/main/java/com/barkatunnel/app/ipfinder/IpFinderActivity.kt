@@ -80,6 +80,7 @@ class IpFinderActivity : AppCompatActivity() {
     }
 
     private fun renderSearchState() {
+        refreshAssistantState()
         searching = IpSearchService.active
         stopButton.visibility = if (searching) View.VISIBLE else View.INVISIBLE
         ipInput.isEnabled = false
@@ -177,6 +178,7 @@ class IpFinderActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        foreground = WeakReference(this)
         if (::setAssistantButton.isInitialized) {
             setAssistantButton.isEnabled = true
         }
@@ -194,6 +196,7 @@ class IpFinderActivity : AppCompatActivity() {
         if (networkRegistered) runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
         networkRegistered = false
         displayHandler.removeCallbacks(displayPoll)
+        if (foreground?.get() === this) foreground = null
         super.onPause()
     }
 
@@ -237,6 +240,12 @@ class IpFinderActivity : AppCompatActivity() {
             return
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roles = getSystemService(android.app.role.RoleManager::class.java)
+            val role = android.app.role.RoleManager.ROLE_ASSISTANT
+            if (roles != null && roles.isRoleAvailable(role) && !roles.isRoleHeld(role) &&
+                startIfResolvable(roles.createRequestRoleIntent(role))) return
+        }
         if (!openAssistantSettingsFallback()) {
             setAssistantButton.isEnabled = true
         }
@@ -269,7 +278,8 @@ class IpFinderActivity : AppCompatActivity() {
         if (!::setAssistantButton.isInitialized) return
         setAssistantButton.setText(
             if (BarkaAssistantService.isSelected(this)) {
-                R.string.ip_finder_assistant_selected
+                if (BarkaAssistantService.canIssueCommands()) R.string.ip_finder_assistant_selected
+                else R.string.ip_assistant_pending
             } else {
                 R.string.ip_finder_set_assistant
             }
@@ -323,6 +333,12 @@ class IpFinderActivity : AppCompatActivity() {
             else -> R.color.barka_text_secondary
         }))
         if (!searching) progressText.setText(R.string.ip_finder_current_ip)
+    }
+
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code == 740 && results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED &&
+            !isFinishing && !isDestroyed && !IpSearchService.active) startSearch()
     }
 
     private fun startSearch() {
@@ -470,6 +486,12 @@ class IpFinderActivity : AppCompatActivity() {
 
     companion object {
         // The search service and activity lifecycle callbacks run on the main thread.
+        private var foreground: WeakReference<IpFinderActivity>? = null
+        internal fun openSearchSession(args: Bundle): Boolean {
+            val screen = foreground?.get() ?: return false
+            if (screen.isFinishing || screen.isDestroyed || !screen.hasWindowFocus()) return false
+            return runCatching { screen.showAssist(args) }.getOrDefault(false)
+        }
         private var visibleActivities = 0
         internal val isSearchScreenVisible get() = visibleActivities > 0
         private var feedbackView: WeakReference<View>? = null

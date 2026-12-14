@@ -124,7 +124,8 @@
     <string name="ip_finder_stopped">تم إيقاف البحث.</string>
     <string name="ip_finder_no_match">لم يُعثر على IP متوافق بعد %1$d محاولات.</string>
     <string name="ip_finder_turn_off_wifi">عطّل Wi-Fi أولًا.</string>
-    <string name="ip_finder_reconnect_assistant">المساعد غير متصل. اضغط على زر المساعد واختر «بدون» ثم اختر Barka Tunnel مرة أخرى.</string>
+    <string name="ip_assistant_pending">المساعد محدد • في الانتظار</string>
+    <string name="ip_wait_mobile">البحث نشط لدقيقتين. شغّل وضع الطيران ثم أوقفه يدوياً. سيتم التحقق من عنوان IP الجديد تلقائياً.</string>
     <string name="ip_finder_select_assistant">اختر Barka Tunnel كمساعد رقمي للسماح بتغيير IP.</string>
     <string name="ip_finder_assistant_unavailable">المساعد الرقمي غير متاح على هذا الجهاز.</string>
     <string name="ip_finder_assistant_settings_hint">في التطبيقات الافتراضية، افتح المساعد الرقمي واختر Barka Tunnel.</string>

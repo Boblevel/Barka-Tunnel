@@ -1,4 +1,4 @@
-name: LOT67 - IP Finder et profils VPN
+name: LOT69 - IP Finder et connexion Android
 on:
   push:
     branches: [validation/lot61-145]
@@ -193,5 +193,5 @@ jobs:
         run: bash scripts/lot67_publish.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: BarkaTunnel-LOT67-VPS
+          name: BarkaTunnel-LOT69-VPS
           path: BarkaTunnel-VPS.txt

@@ -18,6 +18,25 @@ class BarkaAssistantSession(
     private val handler = Handler(Looper.getMainLooper())
     private var commandFinished = false
     private var requestedState = false
+    private var foregroundCycle = false
+    private var foregroundToken = 0L
+    private var offAttempts = 0
+    private fun endForeground(success: Boolean) {
+        if (!foregroundCycle) return
+        foregroundCycle = false
+        if (!BarkaAssistantService.finishForeground(foregroundToken)) return
+        closeCommand()
+        appContext.sendBroadcast(Intent(BarkaAssistantService.ACTION_CYCLE_COMPLETED)
+            .setPackage(appContext.packageName)
+            .putExtra(BarkaAssistantService.EXTRA_CYCLE_SUCCEEDED, success))
+    }
+    private fun restoreRadio() {
+        if (!foregroundCycle) return
+        requestedState = false
+        offAttempts++
+        requestAirplaneMode(false)
+        awaitState(0)
+    }
 
     override fun onPrepareShow(args: Bundle?, showFlags: Int) {
         super.onPrepareShow(args, showFlags)
@@ -28,6 +47,7 @@ class BarkaAssistantSession(
 
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
+        if (foregroundCycle) return
         if (args?.getString(BarkaAssistantService.KEY_SESSION_ACTION) !=
             BarkaAssistantService.SESSION_ACTION_SET_AIRPLANE_MODE) {
             finish()
@@ -37,7 +57,15 @@ class BarkaAssistantSession(
         handler.removeCallbacksAndMessages(null)
         commandFinished = false
         requestedState = args.getBoolean(BarkaAssistantService.KEY_AIRPLANE_MODE_ENABLED)
-        if (!BarkaAssistantService.claimCommand(args.getLong(BarkaAssistantService.KEY_COMMAND), requestedState)) {
+        val token = args.getLong(BarkaAssistantService.KEY_COMMAND)
+        if (token < 0 && requestedState && BarkaAssistantService.claimForeground(token)) {
+            foregroundToken = token
+            foregroundCycle = true
+            offAttempts = 0
+            if (requestAirplaneMode(true)) awaitState(0) else endForeground(false)
+            return
+        }
+        if (!BarkaAssistantService.claimCommand(token, requestedState)) {
             closeCommand()
             return
         }
@@ -47,6 +75,16 @@ class BarkaAssistantSession(
     private fun awaitState(poll: Int) {
         if (commandFinished) return
         val enabled = Settings.Global.getInt(appContext.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+        if (foregroundCycle) {
+            when {
+                enabled && requestedState -> handler.postDelayed({ restoreRadio() }, 1500L)
+                !enabled && !requestedState -> handler.postDelayed({ endForeground(true) }, 2500L)
+                poll < 40 -> handler.postDelayed({ awaitState(poll + 1) }, 250L)
+                enabled && offAttempts < 3 -> restoreRadio()
+                else -> endForeground(false)
+            }
+            return
+        }
         if (enabled == requestedState || poll >= 40) closeCommand()
         else handler.postDelayed({ awaitState(poll + 1) }, 250L)
     }
@@ -57,6 +95,11 @@ class BarkaAssistantSession(
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        if (foregroundCycle) {
+            if (Settings.Global.getInt(appContext.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1)
+                requestAirplaneMode(false)
+            endForeground(false)
+        }
         super.onDestroy()
     }
 
@@ -77,7 +120,9 @@ class BarkaAssistantSession(
         if (commandFinished) return
         commandFinished = true
         handler.removeCallbacksAndMessages(null)
-        runCatching { hide() }
+        // End this request as in the original app. A hidden session can keep
+        // the previous voice task alive when the opposite command arrives.
+        runCatching { finish() }.onFailure { runCatching { hide() } }
     }
 
     private fun restoreIpFinderTask() {

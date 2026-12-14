@@ -73,8 +73,8 @@ class HomeAccessController private constructor(
             val manager = context.applicationContext
                 .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             val capabilities = manager?.activeNetwork?.let(manager::getNetworkCapabilities)
-            if (capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true &&
-                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+            if (capabilities != null && (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) &&
                 !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
                 HomeAccessSnapshotStore.restore(context)
             } else null

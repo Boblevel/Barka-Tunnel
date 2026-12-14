@@ -107,6 +107,11 @@ object VpnProfileConfigParser {
     }
 
     private fun parseVless(json: JSONObject): VpnProfileConfig.Vless {
+        // JSON null is not a hostname, URI or forced destination.
+        for (key in listOf("uri", "ip", "server_ip", "proxy_host", "proxy_port",
+            "fingerprint", "verify_cert_name", "pinned_cert_sha256", "proxy_payload")) {
+            if (json.isNull(key)) json.remove(key)
+        }
         val uri = json.optString("uri").trim()
         if (uri.isNotBlank()) return parseVlessUri(uri, json)
 
@@ -303,6 +308,6 @@ object VpnProfileConfigParser {
         value?.trim()?.lowercase() in setOf("1", "true", "yes")
 
     private val UUID_REGEX = Regex(
-        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$"
+        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
     )
 }

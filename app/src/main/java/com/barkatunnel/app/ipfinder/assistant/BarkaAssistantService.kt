@@ -13,6 +13,7 @@ import android.service.voice.VoiceInteractionService
 class BarkaAssistantService : VoiceInteractionService() {
 
     private val handler = Handler(Looper.getMainLooper())
+    private var readyForCommands = false
     private var cycleInProgress = false
     private var requestedAirplaneState: Boolean? = null
     private var restoringOnly = false
@@ -33,6 +34,7 @@ class BarkaAssistantService : VoiceInteractionService() {
 
     override fun onReady() {
         super.onReady()
+        readyForCommands = true
         activeService = this
         // Android can attach the assistant after the search has started.
         if (cycleInProgress && pendingCommand != 0L && !restoringOnly) {
@@ -128,7 +130,8 @@ class BarkaAssistantService : VoiceInteractionService() {
                 }, 0
             )
         }.onFailure {
-            if (it is IllegalStateException && enabled && !restoringOnly) {
+            if (enabled && !restoringOnly) {
+                logStep("Demande de session refusée par Android")
                 cycleInProgress = false
                 pendingCommand = 0
                 requestedAirplaneState = null
@@ -208,6 +211,46 @@ class BarkaAssistantService : VoiceInteractionService() {
         internal const val KEY_COMMAND = "ip_finder_command"
         private var sequence = 0L
         internal fun isReady() = activeService != null
+        internal fun canIssueCommands() = activeService?.readyForCommands == true
+        private var pendingForeground = 0L
+        private var runningForeground = 0L
+        internal fun expireForeground(): Boolean {
+            if (pendingForeground == 0L) return false
+            pendingForeground = 0L
+            return true
+        }
+        internal fun finishForeground(token: Long): Boolean {
+            if (token >= 0L || token != runningForeground) return false
+            runningForeground = 0L
+            return true
+        }
+        internal fun canResumeSearch(context: Context) =
+            canIssueCommands() && isSelected(context) && activeService?.cycleInProgress == false
+
+        // A selected assistant may have a session but no live service reference after an update.
+        internal fun requestForegroundSession(context: Context): Boolean {
+            if (activeService?.cycleInProgress == true || runningForeground != 0L || pendingForeground != 0L ||
+                !com.barkatunnel.app.ipfinder.IpSearchService.active ||
+                Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0 ||
+                !runCatching { VoiceInteractionService.isActiveService(context,
+                    ComponentName(context, BarkaAssistantService::class.java)) }.getOrDefault(false)) return false
+            val token = -(++sequence)
+            pendingForeground = token
+            val accepted = com.barkatunnel.app.ipfinder.IpFinderActivity.openSearchSession(Bundle().apply {
+                putString(KEY_SESSION_ACTION, SESSION_ACTION_SET_AIRPLANE_MODE)
+                putBoolean(KEY_AIRPLANE_MODE_ENABLED, true)
+                putLong(KEY_COMMAND, token)
+            })
+            if (!accepted) pendingForeground = 0
+            return accepted
+        }
+        internal fun claimForeground(token: Long): Boolean {
+            if (token >= 0 || token != pendingForeground) return false
+            pendingForeground = 0
+            if (!com.barkatunnel.app.ipfinder.IpSearchService.active) return false
+            runningForeground = token
+            return true
+        }
 
         // Only the live command may run, never a delayed request after Stop.
         internal fun claimCommand(id: Long, enabled: Boolean): Boolean {
@@ -262,12 +305,14 @@ class BarkaAssistantService : VoiceInteractionService() {
         }
 
         fun requestAirplaneCycle(context: Context): Boolean {
-            if (!isSelected(context)) return false
+            if (!canIssueCommands() || pendingForeground != 0L || runningForeground != 0L ||
+                !isSelected(context)) return false
             val service = activeService ?: return false
             return runCatching { service.beginAirplaneCycle() }.getOrDefault(false)
         }
 
         fun cancelAirplaneCycle(context: Context) {
+            pendingForeground = 0
             if (!isSelected(context)) return
             activeService?.takeIf { it.cycleInProgress && !it.restoringOnly }?.cancelCycleAndRestoreNetwork()
         }

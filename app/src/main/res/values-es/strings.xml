@@ -124,7 +124,8 @@
     <string name="ip_finder_stopped">Búsqueda detenida.</string>
     <string name="ip_finder_no_match">No se encontró una IP compatible tras %1$d intentos.</string>
     <string name="ip_finder_turn_off_wifi">Desactiva primero el Wi-Fi.</string>
-    <string name="ip_finder_reconnect_assistant">Asistente desconectado. Pulsa el botón del asistente, elige Ninguno y vuelve a seleccionar Barka Tunnel.</string>
+    <string name="ip_assistant_pending">ASISTENTE SELECCIONADO • EN ESPERA</string>
+    <string name="ip_wait_mobile">Búsqueda activa durante 2 minutos. Activa y desactiva el modo avión manualmente. La nueva IP se comprobará automáticamente.</string>
     <string name="ip_finder_select_assistant">Selecciona Barka Tunnel como asistente digital para permitir cambiar la IP.</string>
     <string name="ip_finder_assistant_unavailable">El asistente digital no está disponible en este dispositivo.</string>
     <string name="ip_finder_assistant_settings_hint">En Aplicaciones predeterminadas, abre Asistente digital y elige Barka Tunnel.</string>

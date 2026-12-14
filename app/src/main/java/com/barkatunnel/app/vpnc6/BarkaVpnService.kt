@@ -234,7 +234,9 @@ class BarkaVpnService : VpnService() {
             }
 
             var lastFailure: Throwable? = null
-            for (attempt in 1..MAX_CONNECTION_ATTEMPTS) {
+            val attempts = if (protocol == VpnProfileProtocol.VLESS) 2 else 1
+            var attemptConfig = profileConfig
+            for (attempt in 1..attempts) {
                 if (!isConnectOperationActive(connectGeneration)) {
                     completeConnectRequest(requestId, C6VpnResult.Disconnected)
                     return
@@ -255,7 +257,7 @@ class BarkaVpnService : VpnService() {
                         updateNotification(getString(R.string.notification_connecting))
                     }
 
-                    connectOnce(protocol, profileConfig, connectGeneration)
+                    connectOnce(protocol, attemptConfig, connectGeneration, firstVless = attempts == 2 && attempt == 1)
                     if (!isConnectOperationActive(connectGeneration)) {
                         stopTunnel()
                         completeConnectRequest(requestId, C6VpnResult.Disconnected)
@@ -301,9 +303,11 @@ class BarkaVpnService : VpnService() {
                     }
 
                     lastFailure = error
-                    if (attempt < MAX_CONNECTION_ATTEMPTS) {
+                    if (attempt >= attempts || !VlessRecovery.retryable(error)) break
+                    if (profileConfig is VpnProfileConfig.Vless) {
                         try {
-                            Thread.sleep(CONNECTION_RETRY_DELAY_MS)
+                            attemptConfig = VlessRecovery.retryConfig(profileConfig)
+                            Thread.sleep(350L)
                         } catch (_: InterruptedException) {
                             Thread.currentThread().interrupt()
                             completeConnectRequest(requestId, C6VpnResult.Disconnected)
@@ -346,8 +350,10 @@ class BarkaVpnService : VpnService() {
     private fun connectOnce(
         protocol: VpnProfileProtocol,
         profileConfig: VpnProfileConfig,
-        connectGeneration: Long
+        connectGeneration: Long,
+        firstVless: Boolean = false
     ) {
+        val startMs = SystemClock.elapsedRealtime()
         val localSocksPort = socksPort(protocol)
         com.barkatunnel.app.backend.TunnelControlTransport.closeSession(localSocksPort)
         if (
@@ -373,7 +379,8 @@ class BarkaVpnService : VpnService() {
         }
         AppLogStore.add(this, "Diagnostic VPN • moteur ${protocol.name} actif.")
 
-        if (
+        // XrayVlessEngine.start already checked this exact listener.
+        if (protocolEngine !is XrayVlessEngine &&
             !PortWaiter.waitUntilOpen(
                 "127.0.0.1",
                 localSocksPort,
@@ -400,11 +407,27 @@ class BarkaVpnService : VpnService() {
         // Authorize BEFORE establishing TUN or forwarding other applications.
         if (!isConnectOperationActive(connectGeneration)) throw InterruptedException("Connexion annulée.")
         val api = com.barkatunnel.app.backend.BarkaBackendClient(this)
-        val access = StartupAccessCheck.run(
-            active = { isConnectOperationActive(connectGeneration) && protocolEngine.isRunning() },
-            pause = { Thread.sleep(450L) },
-            check = { api.checkAccess(localSocksPort) }
-        )
+        val readyMs = SystemClock.elapsedRealtime()
+        val access = try {
+            if (firstVless) api.checkStartupAccess(localSocksPort)
+            else if (protocol == VpnProfileProtocol.VLESS) api.checkAccess(localSocksPort)
+            else StartupAccessCheck.run(
+                active = { isConnectOperationActive(connectGeneration) && protocolEngine.isRunning() },
+                pause = { Thread.sleep(450L) },
+                check = { api.checkAccess(localSocksPort) }
+            )
+        } catch (failure: Exception) {
+            if (isConnectOperationActive(connectGeneration) && failure !is InterruptedException) {
+                val native = (protocolEngine as? XrayVlessEngine)?.failureCategory()
+                val reason = native ?: if (VlessRecovery.retryable(failure))
+                    "transport interrompu" else "contrôle d’accès interrompu"
+                AppLogStore.add(this, "Connexion • $reason • ${SystemClock.elapsedRealtime() - readyMs} ms")
+                if (firstVless && VlessRecovery.permanent(native))
+                    throw IllegalStateException("Échec du profil TLS ou WebSocket.", failure)
+            }
+            throw failure
+        }
+        AppLogStore.add(this, "Connexion • démarrage ${readyMs - startMs} ms • contrôle ${SystemClock.elapsedRealtime() - readyMs} ms")
         if (!access.allowed) throw IllegalStateException("Accès retiré ou expiré.")
         if (!protocolEngine.isRunning()) throw IllegalStateException("Le moteur VPN s’est arrêté pendant la validation.")
         sessionAccessRevision = access.accessRevision
@@ -1093,8 +1116,6 @@ class BarkaVpnService : VpnService() {
         private const val SOCKS_TLS = 10811
         private const val LOCAL_PROXY_READY_TIMEOUT_MS = 4_000L
         private const val LOCAL_PROXY_RELEASE_TIMEOUT_MS = 4_000L
-        private const val MAX_CONNECTION_ATTEMPTS = 1
-        private const val CONNECTION_RETRY_DELAY_MS = 1_500L
         private const val DIAGNOSTIC_SOCKS_TIMEOUT_MS = 5_000
         private const val SLOWDNS_SOCKS_TIMEOUT_MS = 8_000
         private const val SETTINGS_PREFS = "barka_settings"

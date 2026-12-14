@@ -500,19 +500,25 @@ function switchProtocol(select){
  if(!saved)toast('Renseignez le nouveau protocole et cochez Activer avant publication.');
 }
 function importOrangeV3(el){
- const raw=prompt('Lien VLESS WebSocket du nouveau serveur Orange V3');
+ const raw=prompt('Collez le lien VLESS ou le JSON contenant le lien Orange V3.');
  if(!raw||!raw.trim())return;
  try{
-  const u=vlessUri({uri:raw.trim()}),q=u.searchParams;
+  const text=raw.trim(),data=text.startsWith('{')?JSON.parse(text):{uri:text};
+  if(!data||Object.keys(data).length!==1||typeof data.uri!=='string')throw new Error();
+  const u=vlessUri({uri:data.uri.trim()}),q=u.searchParams;
   if(!u.hostname||!Number(u.port)||u.password||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(u.username)||
    (q.get('type')||q.get('network'))!=='ws'||!['tls','none'].includes(q.get('security'))||
    (q.get('encryption')||'none')!=='none'||q.get('flow')||
-   ['allowInsecure','insecure'].some(k=>!['0','false',''].includes(q.get(k)||''))||
+   ['allowInsecure','insecure'].some(k=>!['0','false','1','true',''].includes((q.get(k)||'').toLowerCase()))||
    Array.from(q.keys()).some(k=>q.getAll(k).length>1))throw new Error();
+  if(['allowInsecure','insecure'].some(k=>['1','true'].includes((q.get(k)||'').toLowerCase()))){
+   if(q.get('security')!=='tls'||!confirm('Ce lien demande de désactiver la vérification du certificat. Importer avec la vérification TLS active ?'))return;
+   q.delete('allowInsecure');q.delete('insecure');
+  }
   if(!confirm('Remplacer le brouillon Orange V3, y compris les anciennes IP, options proxy et empreintes de certificat ? Vérifiez les paramètres avant validation.'))return;
   el.querySelector('.config').value=JSON.stringify({uri:u.href},null,2);
   refreshProtocolFields(el);markServiceDirty(el);
- }catch{alert('Vérifiez le lien VLESS, son UUID, son port, le transport ws et la sécurité tls ou none.')}
+ }catch{alert('Vérifiez le lien VLESS, son UUID, son port et le transport WebSocket. Pour un JSON complet avec plusieurs champs, utilisez directement l’éditeur JSON.')}
 }
 async function saveService(id,name,protocol){
   if(vpnBusy||!vpnRevision)return;

@@ -21,9 +21,10 @@ internal object ConnectionDiagnostics {
         return "$safeName : $safeValue • longueur=${value.length}"
     }
 
-    fun nativeSummary(output: String): List<String> {
+    fun categories(output: String): List<String> {
         val text = output.lowercase(java.util.Locale.ROOT)
         val categories = linkedMapOf(
+            "certificate is valid for" to "nom du certificat TLS incorrect",
             "x509:" to "certificat TLS rejeté (x509)",
             "tls: handshake failure" to "négociation TLS rejetée",
             "websocket: bad handshake" to "négociation WebSocket rejetée",
@@ -34,7 +35,11 @@ internal object ConnectionDiagnostics {
             "unexpected eof" to "fermeture prématurée (EOF)",
             "failed to read response header" to "réponse amont illisible ou absente"
         )
-        val classified = categories.filterKeys { it in text }.values.toList()
+        return categories.filterKeys { it in text }.values.toList()
+    }
+
+    fun nativeSummary(output: String): List<String> {
+        val classified = categories(output)
         val details = output.lineSequence().filter { it.isNotBlank() }.toList().takeLast(40)
             .map { com.barkatunnel.app.journal.DiagnosticRedactor.clean(it) }.toList()
         return (classified + details).ifEmpty { listOf("aucune erreur native disponible") }

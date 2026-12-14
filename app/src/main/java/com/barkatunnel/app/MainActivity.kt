@@ -123,6 +123,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var connectAction: () -> Unit
     private var networkCallbackRegistered = false
     private val profileSyncInProgress = AtomicBoolean(false)
+    private var queuedManualProfile: String? = null
     private val initialSyncInProgress = AtomicBoolean(false)
     private val accessRefreshInProgress = AtomicBoolean(false)
     private val connectionOperationGeneration = AtomicLong(0L)
@@ -396,7 +397,7 @@ class MainActivity : AppCompatActivity() {
 
         buttonRefresh.setOnClickListener {
             refreshNetworkIp()
-            refreshVpnServices(force = true)
+            refreshVpnServices(force = true, requestedProfile = selectedNetwork?.id)
             updateCoordinator.check(showNoUpdate = true, force = true)
 
             val controller = requireController() ?: return@setOnClickListener
@@ -1736,7 +1737,7 @@ class MainActivity : AppCompatActivity() {
                 is com.barkatunnel.app.vpnprofile.VpnProfileSyncResult.Success -> {
                     AppLogStore.add(
                         this,
-                        if (sync.updatedCount > 0) "Profils mis à jour." else "Profils à jour."
+                        sync.journalSummary()
                     )
                     runOnUiThread {
                         selectedNetwork?.let { selected ->
@@ -1832,21 +1833,24 @@ class MainActivity : AppCompatActivity() {
         refreshVpnServices(force = false)
     }
 
-    private fun refreshVpnServices(force: Boolean) {
+    private fun refreshVpnServices(force: Boolean, requestedProfile: String? = null) {
         if (
-            (!vpnProfileRepository.hasValidatedInternet() && BarkaVpnService.connectedSocksPort() == null) ||
+            (!force && !vpnProfileRepository.hasValidatedInternet() && BarkaVpnService.connectedSocksPort() == null) ||
             (!force && !vpnProfileRepository.shouldRefresh(PROFILE_SYNC_INTERVAL_MS))
         ) {
             return
         }
-        if (!profileSyncInProgress.compareAndSet(false, true)) return
+        if (!profileSyncInProgress.compareAndSet(false, true)) {
+            if (force) queuedManualProfile = requestedProfile
+            return
+        }
         Thread {
             try {
-                when (val result = vpnProfileRepository.refreshCatalog()) {
+                when (val result = vpnProfileRepository.refreshCatalog(requestedProfile)) {
                     is com.barkatunnel.app.vpnprofile.VpnProfileSyncResult.Success -> {
                         AppLogStore.add(
                             this,
-                            if (result.updatedCount > 0) "Profils mis à jour." else "Profils à jour."
+                            result.journalSummary()
                         )
                         runOnUiThread {
                             selectedNetwork?.let { selected ->
@@ -1857,7 +1861,7 @@ class MainActivity : AppCompatActivity() {
                                 }
                             }
                         }
-                        if (result.updatedCount > 0) {
+                        if (result.complete && result.updatedCount > 0) {
                             runOnUiThread {
                                 if (homePageResumed && !isFinishing && !isDestroyed) {
                                     com.barkatunnel.app.ui.common.UpdateSuccessFeedback.showOnce(
@@ -1874,12 +1878,18 @@ class MainActivity : AppCompatActivity() {
                     is com.barkatunnel.app.vpnprofile.VpnProfileSyncResult.Error -> {
                         AppLogStore.add(
                             this,
-                            "Synchronisation reportée • ${result.message}"
+                            "Synchronisation des profils non confirmée."
                         )
                     }
                 }
             } finally {
-                profileSyncInProgress.set(false)
+                mainHandler.post {
+                    profileSyncInProgress.set(false)
+                    val queued = queuedManualProfile
+                    queuedManualProfile = null
+                    if (queued != null && !isDestroyed && !isFinishing)
+                        refreshVpnServices(force = true, requestedProfile = queued)
+                }
             }
         }.start()
     }

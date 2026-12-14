@@ -4,6 +4,7 @@ import android.app.*
 import android.content.*
 import android.net.*
 import android.os.*
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.barkatunnel.app.R
@@ -30,11 +31,36 @@ class IpSearchService : Service() {
             if (!active) return@postDelayed
             val current = NetworkIpProvider.getCellularIpv4(this, includeVpn = false)
             if (addressChanged(previousIp, current)) failures = 0
-            if (failures >= 3) finishSearch(getString(R.string.ip_finder_cycle_failed))
+            if (failures >= 3) watchMobileNetwork()
             else nextCycle()
         }, 5000L)
     }
+    private var manualWatch = false
     private var readyRetries = 0
+    private fun watchMobileNetwork() {
+        if (!active || manualWatch) return
+        manualWatch = true
+        cyclePending = false
+        handler.removeCallbacksAndMessages(null)
+        BarkaAssistantService.cancelAirplaneCycle(this)
+        AppLogStore.add(this, "IP Finder • surveillance du réseau mobile, assistant indisponible")
+        publish(getString(R.string.ip_wait_mobile))
+        val deadline = SystemClock.elapsedRealtime() + 120_000L
+        val detached = !BarkaAssistantService.canIssueCommands()
+        fun observe() {
+            if (!active || !manualWatch) return
+            inspectIp()
+            if (!active) return
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                finishSearch(getString(R.string.ip_finder_cycle_failed))
+            } else if (detached && readyRetries > 0 && BarkaAssistantService.canResumeSearch(this) &&
+                       Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 0) {
+                manualWatch = false
+                nextCycle()
+            } else handler.postDelayed({ observe() }, 1000)
+        }
+        observe()
+    }
     private var registered = false
     private lateinit var cm: ConnectivityManager
     private lateinit var notifications: NotificationManager
@@ -88,7 +114,7 @@ class IpSearchService : Service() {
         handler.removeCallbacks(stopAfterAlert)
         criteria = IpFinderActivity.captureCriteria(this)
         active = true; foundIp = null; attempts = 0
-        failures = 0; readyRetries = 0; waiting = false; cyclePending = false
+        manualWatch = false; failures = 0; readyRetries = 0; waiting = false; cyclePending = false
         startForeground(NOTIFICATION, notification(CHANNEL, getString(R.string.ip_finder_searching), true))
         publish(getString(R.string.ip_finder_searching))
         handler.postDelayed({ nextCycle() }, 1000)
@@ -98,6 +124,11 @@ class IpSearchService : Service() {
         if (!active) return
         handler.removeCallbacksAndMessages(null); waiting = false; readyRetries = 0
         val wifi = cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
+        if (Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0) {
+            // Never undo airplane mode enabled independently by the user.
+            watchMobileNetwork()
+            return
+        }
         if (wifi) { finishSearch(getString(R.string.ip_finder_turn_off_wifi)); return }
         val ip = NetworkIpProvider.getCellularIpv4(this, includeVpn = false)
         if (ip != null && criteria.matches(ip)) { success(ip); return }
@@ -108,19 +139,30 @@ class IpSearchService : Service() {
     }
     private fun requestCycle() {
         if (!active) return
-        if (BarkaAssistantService.requestAirplaneCycle(this)) {
+        // A live service may accept showSession without ever delivering onShow.
+        // On a failed cycle try the visible activity before repeating the same route.
+        val fromScreen = (readyRetries == 2 || (failures > 0 && readyRetries == 0)) &&
+            BarkaAssistantService.requestForegroundSession(this)
+        val direct = !fromScreen && BarkaAssistantService.requestAirplaneCycle(this)
+        if (direct || fromScreen) {
+            if (!direct) {
+                AppLogStore.add(this, "IP Finder • demande depuis l’écran")
+                handler.postDelayed({
+                    if (active && cyclePending && BarkaAssistantService.expireForeground()) watchMobileNetwork()
+                }, 4000L)
+            }
             cyclePending = true
             handler.removeCallbacks(cycleTimeout)
             handler.postDelayed(cycleTimeout, 60_000L)
             return
         }
-        if (++readyRetries >= 21 || (readyRetries >= 4 && !BarkaAssistantService.isSelected(this))) {
+        if (++readyRetries >= 6 || (readyRetries >= 4 && !BarkaAssistantService.isSelected(this))) {
             inspectIp()
             if (active) {
-                AppLogStore.add(this, if (!BarkaAssistantService.isReady())
+                AppLogStore.add(this, if (!BarkaAssistantService.canIssueCommands())
                     "IP Finder • Service assistant non connecté" else "IP Finder • Assistant occupé ou désélectionné")
-                finishSearch(getString(if (BarkaAssistantService.isSelected(this))
-                    R.string.ip_finder_reconnect_assistant else R.string.ip_finder_select_assistant))
+                if (BarkaAssistantService.isSelected(this)) watchMobileNetwork()
+                else finishSearch(getString(R.string.ip_finder_select_assistant))
             }
         }
         else handler.postDelayed({ requestCycle() }, 1000)
@@ -130,7 +172,7 @@ class IpSearchService : Service() {
         val ip = NetworkIpProvider.getCellularIpv4(this, includeVpn = false) ?: return
         // A good address may arrive before the assistant cycle completes.
         if (criteria.matches(ip)) success(ip)
-        else if (waiting) {
+        else if (waiting && !manualWatch) {
             waiting = false; handler.removeCallbacksAndMessages(null)
             // Give the radio a rest between unsuccessful attempts.
             handler.postDelayed({ nextCycle() }, minOf(10_000L, 3000L + attempts * 500L))
@@ -182,6 +224,7 @@ class IpSearchService : Service() {
         if (active) notifications.notify(NOTIFICATION, notification(CHANNEL, message, true))
     }
     private fun finishSearch(message: String, alertDurationMs: Long = 0L) {
+        manualWatch = false
         active = false; handler.removeCallbacksAndMessages(null)
         BarkaAssistantService.cancelAirplaneCycle(this)
         publish(message)

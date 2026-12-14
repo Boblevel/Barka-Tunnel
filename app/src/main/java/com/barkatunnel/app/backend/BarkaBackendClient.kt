@@ -39,12 +39,18 @@ class BarkaBackendClient(context: Context) {
         )
     }
 
-    fun checkAccess(socksPort: Int? = BarkaVpnService.connectedSocksPort()): BackendAccessState {
-        val body = post(
+    fun checkAccess(socksPort: Int? = BarkaVpnService.connectedSocksPort()): BackendAccessState =
+        checkedAccess(post(
             path = "/v1/access/check",
             payload = JSONObject().put("device_id", deviceId),
             socksPort = socksPort
-        )
+        ))
+
+    internal fun checkStartupAccess(port: Int): BackendAccessState =
+        checkedAccess(TunnelControlTransport.request(BASE_URL + "/v1/access/check",
+            JSONObject().put("device_id", deviceId), port, startup = true))
+
+    private fun checkedAccess(body: JSONObject): BackendAccessState {
         if (body.opt("allowed") !is Boolean) {
             throw BarkaBackendException("Réponse de contrôle d’accès invalide.")
         }

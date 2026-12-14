@@ -136,6 +136,17 @@ class XrayVlessEngine(
 
     override fun isRunning(): Boolean = ProcessCompat.isAlive(process)
 
+    internal fun failureCategory(): String? = runCatching {
+        val file = logFile ?: return null
+        java.io.RandomAccessFile(file, "r").use { input ->
+            val count = minOf(input.length(), 32768L).toInt()
+            input.seek(input.length() - count)
+            val bytes = ByteArray(count)
+            input.readFully(bytes)
+            ConnectionDiagnostics.categories(bytes.toString(Charsets.UTF_8)).firstOrNull()
+        }
+    }.getOrNull()
+
     private fun xrayFailureDetail(): String {
         val output = logFile?.takeIf { it.isFile }?.readText().orEmpty()
         if (output.isBlank()) return ""
