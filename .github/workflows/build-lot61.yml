@@ -102,11 +102,21 @@ jobs:
         run: |
           python scripts/test_prepare_robolectric.py
           python scripts/prepare_robolectric.py "$RUNNER_TEMP/barka-robolectric"
+      - name: Restaurer le moteur natif de test Robolectric
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/barka-runtime
+          key: barka-native-runtime-1.0.16-2f4e879b-v1
+      - name: Vérifier le moteur de test et reprendre les téléchargements interrompus
+        run: |
+          python scripts/test_prepare_runtime.py
+          python scripts/prepare_runtime.py "$RUNNER_TEMP/barka-runtime"
       - name: Vérifier tous les tests Android
         id: android_tests
         env:
           JAVA_TOOL_OPTIONS: -Dmaven.repo.local=${{ runner.temp }}/barka-robolectric
-        run: gradle testReleaseUnitTest --no-daemon --no-build-cache --stacktrace
+          BARKA_TEST_RUNTIME: ${{ runner.temp }}/barka-runtime
+        run: gradle testReleaseUnitTest -I scripts/verified_runtime.init.gradle --no-daemon --no-build-cache --stacktrace
 
       - name: Conserver les rapports des tests Android
         if: ${{ always() && (steps.android_tests.outcome == 'success' || steps.android_tests.outcome == 'failure') }}

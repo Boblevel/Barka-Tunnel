@@ -1,0 +1,11 @@
+// Limit the file repository to the one pinned, hash-checked test dependency.
+settingsEvaluated { settings ->
+    def root = System.getenv('BARKA_TEST_RUNTIME')
+    if (!root) throw new GradleException('Dépôt de test absent')
+    def repos = settings.dependencyResolutionManagement.repositories
+    def localRuntime = repos.maven { url = new File(root).toURI() }
+    repos.exclusiveContent {
+        forRepositories(localRuntime)
+        filter { includeVersion('org.robolectric', 'nativeruntime-dist-compat', '1.0.16') }
+    }
+}
