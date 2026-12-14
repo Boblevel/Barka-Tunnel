@@ -53,9 +53,12 @@ class VpnProfileRepository(
                 .sortedWith(compareBy<VpnProfileMeta> { it.priority }.thenBy { it.networkId })
 
             profiles.forEach { meta ->
-                secureStore.setMaintenance(meta.networkId, meta.maintenance)
-                if (meta.version > secureStore.cachedVersion(meta.networkId)) {
-                    secureStore.markRequiredVersion(meta.networkId, meta.version)
+                synchronized(PROFILE_WRITE_LOCK) {
+                    val cachedVersion = secureStore.cachedVersion(meta.networkId)
+                    if (meta.version >= maxOf(cachedVersion, secureStore.requiredVersion(meta.networkId))) {
+                        secureStore.setMaintenance(meta.networkId, meta.maintenance || !meta.enabled)
+                        if (meta.version > cachedVersion) secureStore.markRequiredVersion(meta.networkId, meta.version)
+                    }
                 }
             }
 
@@ -67,7 +70,7 @@ class VpnProfileRepository(
                 try {
                     val before = secureStore.cachedVersion(meta.networkId)
                     val cached = secureStore.load(meta.networkId)
-                    if (cached == null || cached.version != meta.version || !isUsable(meta.networkId, cached)) {
+                    if (cached == null || cached.protocol != meta.protocol || cached.version != meta.version || !isUsable(meta.networkId, cached)) {
                         fetchAndCache(meta.networkId)
                     }
                     downloadedCount += 1
@@ -77,13 +80,18 @@ class VpnProfileRepository(
                 }
             }
 
-            if (downloadedCount != enabledProfiles.size) {
+            if (downloadedCount == 0 && enabledProfiles.isNotEmpty()) {
                 throw BarkaBackendException(
                     lastError?.message
                         ?: "Tous les profils de connexion n’ont pas pu être synchronisés."
                 )
             }
 
+            // A broken profile must not lock out every other operator at first install.
+            // Required versions still prevent fallback to an outdated configuration.
+            if (downloadedCount < enabledProfiles.size) {
+                AppLogStore.add(appContext, "Synchronisation partielle • $downloadedCount/${enabledProfiles.size} profils disponibles.")
+            }
             secureStore.markSuccessfulSync()
             installStatePreferences.edit()
                 .putString(KEY_SUCCESSFUL_SYNC_INSTALL_ID, currentInstallId())
@@ -216,6 +224,10 @@ class VpnProfileRepository(
             throw BarkaBackendException("Configuration VPN incohérente pour ce réseau.")
         }
 
+        if (!remote.meta.enabled || remote.meta.maintenance ||
+            remote.meta.version < secureStore.requiredVersion(networkId)) {
+            throw BarkaBackendException("Profil indisponible ou obsolète.")
+        }
         VpnProfileConfigParser.validate(protocol, remote.configJson)
 
         val profile = VpnProfile(
@@ -229,10 +241,13 @@ class VpnProfileRepository(
             updatedAt = remote.meta.updatedAt,
             configJson = remote.configJson
         )
-        memoryProfiles[networkId] = profile
-        secureStore.save(profile)
-        secureStore.setMaintenance(networkId, remote.meta.maintenance)
-        secureStore.clearRequiredVersion(networkId)
+        synchronized(PROFILE_WRITE_LOCK) {
+            if (profile.version < maxOf(secureStore.cachedVersion(networkId), secureStore.requiredVersion(networkId)) ||
+                secureStore.isMaintenance(networkId)) throw BarkaBackendException("Profil obsolète.")
+            secureStore.save(profile)
+            memoryProfiles[networkId] = profile
+            secureStore.clearRequiredVersion(networkId)
+        }
         return profile
     }
 
@@ -263,6 +278,7 @@ class VpnProfileRepository(
         private const val KEY_SUCCESSFUL_SYNC_INSTALL_ID = "successful_sync_install_id"
         private const val INSTALL_MARKER_FILE = "barka_install_id"
         private val SYNC_LOCK = Any()
+        private val PROFILE_WRITE_LOCK = Any()
         private val INSTALL_ID_LOCK = Any()
     }
 }

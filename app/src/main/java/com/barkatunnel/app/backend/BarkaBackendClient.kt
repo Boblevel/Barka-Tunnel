@@ -474,4 +474,4 @@ data class BackendActivationResult(
     val access: BackendAccessState
 )
 
-class BarkaBackendException(message: String) : RuntimeException(message)
+class BarkaBackendException(message: String, val temporaryTransportFailure: Boolean = false) : RuntimeException(message)

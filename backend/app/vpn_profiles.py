@@ -95,9 +95,9 @@ def list_admin_profiles() -> list[dict]:
     return result
 
 
-def validate_v3(network_id, protocol, config):
+def validate_v3(network_id, protocol, config, *, switched=False):
     """Persist form defaults and reject missing Android connection fields."""
-    if network_id not in ("moov_bf_v3", "orange_bf_v3"):
+    if not switched and network_id not in ("moov_bf_v3", "orange_bf_v3"):
         return
     def field(*keys):
         for key in keys:
@@ -116,6 +116,29 @@ def validate_v3(network_id, protocol, config):
             config["dns"] = "1.1.1.1"
         field("dns", "dns_server", "dns_resolver")
         port = config.setdefault("ssh_port", config.get("port", 22))
+    elif protocol == "UDP" and switched:
+        field("host", "server_ip")
+        field("username")
+        field("password")
+        port = config.setdefault("port", config.get("ssh_port", 22))
+        gateway = str(config.get("udpgw_port", 7300))
+        if not gateway.isascii() or not gateway.isdigit() or not 1 <= int(gateway) <= 65535:
+            raise ValueError("Port UDPGW invalide.")
+    elif protocol == "VLESS" and config.get("uri") and (switched or network_id == "orange_bf_v3"):
+        import re
+        from urllib.parse import urlsplit, parse_qsl
+        uri = urlsplit(field("uri"))
+        params = parse_qsl(uri.query, keep_blank_values=True)
+        query = dict(params)
+        if (uri.scheme != "vless" or not uri.hostname or not uri.port or uri.password or
+                not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", uri.username or "") or
+                len(query) != len(params) or query.get("type", query.get("network", "")).lower() != "ws" or
+                query.get("security", "none").lower() not in ("tls", "none")):
+            raise ValueError("Lien VLESS WebSocket invalide.")
+        for k, v in (("address", uri.hostname), ("uuid", uri.username), ("port", uri.port)):
+            if config.get(k) and str(config[k]).lower() != str(v).lower():
+                raise ValueError("Conflit entre le lien VLESS et le champ " + k + ". Vérifiez votre configuration.")
+        return
     elif protocol == "VLESS" and not config.get("uri"):
         import re
         for key in ("address", "host", "sni"):

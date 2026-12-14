@@ -62,7 +62,7 @@ def _check_revision(actual, expected):
         raise HTTPException(409, "Les profils ont changé dans une autre session. Actualisez avant de continuer.")
 
 
-def _validate(profile):
+def _validate(profile, *, switched=False):
     payload = AdminVpnProfileUpsert.model_validate(profile).model_dump()
     if payload["network_id"] not in EXPECTED_PROTOCOL:
         raise HTTPException(400, "Réseau inconnu.")
@@ -75,10 +75,10 @@ def _validate(profile):
         except ValueError as error: raise HTTPException(400, str(error)) from error
     if payload["enabled"] and not config:
         raise HTTPException(400, "Impossible d'activer un service sans configuration.")
-    if payload["enabled"] and payload["network_id"] in ("moov_bf_v3", "orange_bf_v3"):
+    if payload["enabled"] and (switched or payload["network_id"] in ("moov_bf_v3", "orange_bf_v3")):
         from .vpn_profiles import validate_v3
         try:
-            validate_v3(payload["network_id"], payload["protocol"], config)
+            validate_v3(payload["network_id"], payload["protocol"], config, switched=switched)
         except ValueError as error:
             raise HTTPException(400, str(error)) from error
     if payload["enabled"] and payload["protocol"] == "SLOWDNS":
@@ -112,6 +112,8 @@ def save_draft(body: DraftSave, response: Response):
         row = next((r for r in rows if r["network_id"] == payload["network_id"]), None)
         if row is None:
             raise HTTPException(404, "Profil introuvable.")
+        if row["protocol"] != payload["protocol"]:
+            payload = _validate(payload, switched=True)
         drafts[payload["network_id"]] = {"base_version": row["version"], "profile": payload}
         cx.execute("""INSERT INTO admin_state(key,value,updated_at) VALUES(?,?,?)
                       ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at""",
@@ -135,7 +137,8 @@ def apply_drafts(body: DraftApply, response: Response):
                 continue
             if versions.get(network_id) != draft["base_version"]:
                 raise HTTPException(409, "Un profil publié a changé. Enregistrez à nouveau son brouillon avant de valider.")
-            validated.append(_validate(draft["profile"]))
+            current = next(row for row in rows if row["network_id"] == network_id)
+            validated.append(_validate(draft["profile"], switched=current["protocol"] != draft["profile"]["protocol"]))
         now = now_ts()
         for p in validated:
             cx.execute("""UPDATE vpn_profiles SET display_name=?, protocol=?, enabled=?,

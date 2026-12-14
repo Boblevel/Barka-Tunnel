@@ -8,11 +8,20 @@ import lot64_install_backend as deploy
 ROOT=Path(__file__).resolve().parents[1]
 PATCHES=json.loads((ROOT/'scripts/lot64_backend_patch.json').read_text())
 
+def lot64_source(name):
+    # Rebuild the pre-LOT67 fixture so the legacy installer still tests its exact inputs.
+    source=(ROOT/'backend/app'/name).read_text()
+    for change in reversed(json.loads((ROOT/'scripts/lot67_backend_patch.json').read_text())):
+        if change['file']==name:
+            assert source.count(change['new'])==1
+            source=source.replace(change['new'],change['old'][0],1)
+    return source
+
 class DeploymentTest(unittest.TestCase):
     def fixture(self,root):
         (root/'app').mkdir()
         for name in deploy.FILES:
-            source=(ROOT/'backend/app'/name).read_text()
+            source=lot64_source(name)
             for change in reversed(PATCHES):
                 if change['file']==name:
                     assert source.count(change['new'])==1
@@ -27,7 +36,7 @@ class DeploymentTest(unittest.TestCase):
                 p=root/'app'/name;p.write_text(p.read_text()+'\n# live-only change\n')
             result=deploy.merge(root,PATCHES)
             for name,source in result.items():
-                self.assertEqual(source,(ROOT/'backend/app'/name).read_text()+'\n# live-only change\n')
+                self.assertEqual(source,lot64_source(name)+'\n# live-only change\n')
                 (root/'app'/name).write_text(source)
             self.assertEqual(deploy.merge(root,PATCHES),result)
             self.assertEqual((root/'app/reseller_panel.py').read_text(),'# Payment and VPN sentinel\n')
@@ -39,7 +48,7 @@ class DeploymentTest(unittest.TestCase):
             changes=[("if(name==='codes'&&TOKEN)loadCodes().catch(()=>{});",''),
                      ('Les nouveaux tarifs s’actualisent automatiquement',
                       'Les nouveaux tarifs se synchronisent automatiquement')]
-            source=p.read_text();expected=(ROOT/'backend/app'/name).read_text()
+            source=p.read_text();expected=lot64_source(name)
             for old,new in changes:
                 self.assertEqual(source.count(old),1)
                 source=source.replace(old,new,1);expected=expected.replace(old,new,1)

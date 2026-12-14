@@ -101,6 +101,7 @@
     <string name="ip_finder_stopped">Recherche arrêtée.</string>
     <string name="ip_finder_no_match">Aucune IP compatible trouvée après %1$d tentatives.</string>
     <string name="ip_finder_turn_off_wifi">Désactivez d’abord le Wi‑Fi.</string>
+    <string name="ip_finder_reconnect_assistant">Assistant non connecté. Touchez le bouton Assistant, choisissez « Aucun », puis sélectionnez à nouveau Barka Tunnel.</string>
     <string name="ip_finder_select_assistant">Sélectionnez Barka Tunnel comme assistant numérique pour autoriser le changement d’IP.</string>
     <string name="ip_finder_assistant_unavailable">L’assistant numérique n’est pas disponible sur cet appareil.</string>
     <string name="ip_finder_assistant_settings_hint">Dans Applications par défaut, ouvrez Assistant numérique puis choisissez Barka Tunnel.</string>

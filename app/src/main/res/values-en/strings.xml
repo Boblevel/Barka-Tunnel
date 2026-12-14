@@ -92,6 +92,7 @@
     <string name="ip_finder_stopped">Search stopped.</string>
     <string name="ip_finder_no_match">No compatible IP was found after %1$d attempts.</string>
     <string name="ip_finder_turn_off_wifi">Turn off Wi‑Fi first.</string>
+    <string name="ip_finder_reconnect_assistant">Assistant not connected. Tap the assistant button, choose None, then select Barka Tunnel again.</string>
     <string name="ip_finder_select_assistant">Select Barka Tunnel as the digital assistant to allow IP changes.</string>
     <string name="ip_finder_assistant_unavailable">The digital assistant is not available on this device.</string>
     <string name="ip_finder_assistant_settings_hint">In Default apps, open Digital assistant app and choose Barka Tunnel.</string>

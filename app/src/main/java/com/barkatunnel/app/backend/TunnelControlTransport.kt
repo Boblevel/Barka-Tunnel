@@ -127,7 +127,10 @@ internal object TunnelControlTransport {
                 }
                 current = cause.cause
             }
-            return BarkaBackendException("Contrôle via tunnel • $stage • ${types.joinToString(" > ")} • ${(System.nanoTime() - startedAt) / 1_000_000} ms")
+            return BarkaBackendException("Contrôle via tunnel • $stage • ${types.joinToString(" > ")} • ${(System.nanoTime() - startedAt) / 1_000_000} ms",
+                temporaryTransportFailure = error is IOException &&
+                    error !is javax.net.ssl.SSLException && error !is java.net.ProtocolException &&
+                    (error !is java.io.InterruptedIOException || error is java.net.SocketTimeoutException))
         }
     }
 }

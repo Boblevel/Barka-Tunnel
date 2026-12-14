@@ -119,7 +119,8 @@ class IpSearchService : Service() {
             if (active) {
                 AppLogStore.add(this, if (!BarkaAssistantService.isReady())
                     "IP Finder • Service assistant non connecté" else "IP Finder • Assistant occupé ou désélectionné")
-                finishSearch(getString(R.string.ip_finder_select_assistant))
+                finishSearch(getString(if (BarkaAssistantService.isSelected(this))
+                    R.string.ip_finder_reconnect_assistant else R.string.ip_finder_select_assistant))
             }
         }
         else handler.postDelayed({ requestCycle() }, 1000)

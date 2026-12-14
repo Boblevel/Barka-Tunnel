@@ -20,6 +20,7 @@ class IpAssistantCycleTest {
         val ctl = Robolectric.buildService(BarkaAssistantService::class.java).create()
         val service = ctl.get()
         try {
+            assertTrue(BarkaAssistantService.isReady())
             service.onReady()
             setRadio(service, false)
             service.javaClass.getDeclaredMethod("beginAirplaneCycle").apply {

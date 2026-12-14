@@ -399,7 +399,12 @@ class BarkaVpnService : VpnService() {
         // Mobile may reach the control API only through the native proxy.
         // Authorize BEFORE establishing TUN or forwarding other applications.
         if (!isConnectOperationActive(connectGeneration)) throw InterruptedException("Connexion annulée.")
-        val access = com.barkatunnel.app.backend.BarkaBackendClient(this).checkAccess(localSocksPort)
+        val api = com.barkatunnel.app.backend.BarkaBackendClient(this)
+        val access = StartupAccessCheck.run(
+            active = { isConnectOperationActive(connectGeneration) && protocolEngine.isRunning() },
+            pause = { Thread.sleep(450L) },
+            check = { api.checkAccess(localSocksPort) }
+        )
         if (!access.allowed) throw IllegalStateException("Accès retiré ou expiré.")
         if (!protocolEngine.isRunning()) throw IllegalStateException("Le moteur VPN s’est arrêté pendant la validation.")
         sessionAccessRevision = access.accessRevision

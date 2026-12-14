@@ -26,9 +26,21 @@ class BarkaAssistantService : VoiceInteractionService() {
         com.barkatunnel.app.journal.AppLogStore.add(this, "IP Finder • $step")
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        activeService = this
+    }
+
     override fun onReady() {
         super.onReady()
         activeService = this
+        // Android can attach the assistant after the search has started.
+        if (cycleInProgress && pendingCommand != 0L && !restoringOnly) {
+            val state = requestedAirplaneState ?: return
+            handler.removeCallbacksAndMessages(null)
+            if (isAirplaneModeEnabled() == state) waitForAirplaneState(state, 0)
+            else requestAirplaneState(state)
+        }
     }
 
     override fun onShutdown() {
@@ -36,6 +48,7 @@ class BarkaAssistantService : VoiceInteractionService() {
         cycleInProgress = false
         requestedAirplaneState = null
         if (activeService === this) activeService = null
+        restoringOnly = false
         super.onShutdown()
     }
 
@@ -59,7 +72,7 @@ class BarkaAssistantService : VoiceInteractionService() {
         restoringOnly = false
         cycleInProgress = true
         requestAirplaneState(true)
-        return true
+        return cycleInProgress
     }
 
     private fun cancelCycleAndRestoreNetwork() {
@@ -115,6 +128,12 @@ class BarkaAssistantService : VoiceInteractionService() {
                 }, 0
             )
         }.onFailure {
+            if (it is IllegalStateException && enabled && !restoringOnly) {
+                cycleInProgress = false
+                pendingCommand = 0
+                requestedAirplaneState = null
+                return
+            }
             logStep("Session indisponible (${it.javaClass.simpleName})")
         }
         // Observe Android even if the voice task never calls onTaskFinished.

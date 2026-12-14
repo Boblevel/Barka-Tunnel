@@ -1792,6 +1792,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun scheduleInitialRemoteSyncRetry() {
         if (isInitialRemoteSyncComplete() || isFinishing || isDestroyed) return
+        if (pendingConnectAfterInitialSync) {
+            resetPendingConnectionState()
+            Toast.makeText(this, R.string.connection_failed_help, Toast.LENGTH_SHORT).show()
+        }
         mainHandler.removeCallbacks(initialSyncRetryRunnable)
         mainHandler.postDelayed(initialSyncRetryRunnable, INITIAL_SYNC_RETRY_DELAY_MS)
     }

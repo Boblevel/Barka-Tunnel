@@ -1,0 +1,135 @@
+[
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "class=\"protocol\" onchange=\"refreshProtocolFields(this.parentElement)\""
+    ],
+    "new": "class=\"protocol\" onchange=\"switchProtocol(this)\""
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "el=>{refreshProtocolFields(el);vpnSaved.set"
+    ],
+    "new": "el=>{el.currentProtocol=el.querySelector(\".protocol\").value;el.protocolDrafts=new Map();refreshProtocolFields(el);vpnSaved.set"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "function newProtocolConfig(button){const el=button.closest('.service');if(!confirm('Remplacer le JSON de cette carte par un modèle ? Enregistrez puis validez pour publier.'))return;const templates={SSH_TLS:{host:'',port:443,sni:'',username:'',password:'',udpgw_host:'127.0.0.1',udpgw_port:7300},UDP:{host:'',port:22,username:'',password:'',udpgw_host:'127.0.0.1',udpgw_port:7300},SLOWDNS:{host:'',ssh_domain:'',ssh_port:22,username:'',password:'',dns:'1.1.1.1',nameserver:'',dns_public_key:''},VLESS:{address:'',port:443,uuid:'',network:'ws',path:'/',security:'tls',host:'',sni:''}};el.querySelector('.config').value=JSON.stringify(templates[el.querySelector('.protocol').value],null,2);el.querySelector('.enabled').checked=false;refreshProtocolFields(el);markServiceDirty(el)}"
+    ],
+    "new": "function protocolTemplates(){return {SSH_TLS:{host:'',port:443,sni:'',username:'',password:'',udpgw_host:'127.0.0.1',udpgw_port:7300},UDP:{host:'',port:22,username:'',password:'',udpgw_host:'127.0.0.1',udpgw_port:7300},SLOWDNS:{host:'',ssh_domain:'',ssh_port:22,username:'',password:'',dns:'1.1.1.1',nameserver:'',dns_public_key:''},VLESS:{address:'',port:443,uuid:'',network:'ws',path:'/',security:'tls',host:'',sni:''}}}\nfunction newProtocolConfig(button){const el=button.closest('.service');if(!confirm('Remplacer le JSON de cette carte par un modèle ? Enregistrez puis validez pour publier.'))return;const templates=protocolTemplates();el.querySelector('.config').value=JSON.stringify(templates[el.querySelector('.protocol').value],null,2);el.querySelector('.enabled').checked=false;refreshProtocolFields(el);markServiceDirty(el)}\nfunction switchProtocol(select){\n const el=select.closest('.service'),config=el.querySelector('.config'),enabled=el.querySelector('.enabled');\n if(select.value===el.currentProtocol)return;\n el.protocolDrafts.set(el.currentProtocol,{raw:config.value,enabled:enabled.checked});\n const saved=el.protocolDrafts.get(select.value);\n let template=protocolTemplates()[select.value];\n if(!saved&&el.dataset.id==='global_world'){\n  try{\n   const old=JSON.parse(config.value),bank=old.global_profiles;\n   if(bank){\n    const key='protocol_'+select.value;\n    if(!bank[key]&&Object.keys(bank).length>=10)throw new Error();\n    const fields=bank[key]||template;\n    template={...fields,global_profiles:{...bank,[key]:fields},active_global_profile:key};\n   }\n  }catch{select.value=el.currentProtocol;alert('Vérifiez le JSON et les emplacements GLOBAL disponibles.');return}\n }\n config.value=saved?saved.raw:JSON.stringify(template,null,2);\n enabled.checked=saved?saved.enabled:false;\n el.currentProtocol=select.value;\n refreshProtocolFields(el);markServiceDirty(el);\n if(!saved)toast('Renseignez le nouveau protocole et cochez Activer avant publication.');\n}\nfunction importOrangeV3(el){\n const raw=prompt('Lien VLESS WebSocket du nouveau serveur Orange V3');\n if(!raw||!raw.trim())return;\n try{\n  const u=vlessUri({uri:raw.trim()}),q=u.searchParams;\n  if(!u.hostname||!Number(u.port)||u.password||!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(u.username)||\n   (q.get('type')||q.get('network'))!=='ws'||!['tls','none'].includes(q.get('security'))||\n   (q.get('encryption')||'none')!=='none'||q.get('flow')||\n   ['allowInsecure','insecure'].some(k=>!['0','false',''].includes(q.get(k)||''))||\n   Array.from(q.keys()).some(k=>q.getAll(k).length>1))throw new Error();\n  if(!confirm('Remplacer le brouillon Orange V3, y compris les anciennes IP, options proxy et empreintes de certificat ? Vérifiez les paramètres avant validation.'))return;\n  el.querySelector('.config').value=JSON.stringify({uri:u.href},null,2);\n  refreshProtocolFields(el);markServiceDirty(el);\n }catch{alert('Vérifiez le lien VLESS, son UUID, son port, le transport ws et la sécurité tls ou none.')}\n}"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      " const protocol=el.querySelector('.protocol').value;\n if(el.dataset.id==='global_world'&&cfg.global_profiles){"
+    ],
+    "new": " const protocol=el.querySelector('.protocol').value;\n if(el.dataset.id==='orange_bf_v3'&&protocol==='VLESS'){\n  const button=document.createElement('button');button.type='button';button.textContent='Importer un lien VLESS';\n  button.onclick=()=>importOrangeV3(el);box.appendChild(button);\n }\n if(el.dataset.id==='global_world'&&cfg.global_profiles){"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "  if(cfg.proxy_host&&(key==='network'||key==='security'))cfg[key]=value;"
+    ],
+    "new": "  if(Object.hasOwn(cfg,key)||(cfg.proxy_host&&(key==='network'||key==='security')))cfg[key]=value;"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "  const priority=Number(el.querySelector('.priority').value||1);"
+    ],
+    "new": "  if(id==='orange_bf_v3'&&el.querySelector('.protocol').value==='VLESS'){\n   const override=config.ip||config.server_ip;\n   if(override&&override!==readConfigField(config,'address',[],'')&&!confirm('Une IP forcée est prioritaire sur le serveur Orange V3. Conserver cette IP ? Annulez pour la corriger.'))return;\n  }\n  const priority=Number(el.querySelector('.priority').value||1);"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "MOOV : SlowDNS • TikTok : SSL/TLS → SSH • Orange et GLOBAL MONDIAL : VLESS • Telecel : SSH/UDP. Enregistrez chaque profil puis validez les brouillons ensemble."
+    ],
+    "new": "Choisissez le protocole dans chaque fiche, enregistrez et publiez le profil voulu. La validation globale publie tous les brouillons."
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      ">ENREGISTRER</button></div>'}).join"
+    ],
+    "new": ">ENREGISTRER</button><button type=\"button\" class=\"ghost\" onclick=\"publishOne(this.parentElement)\">PUBLIER CE PROFIL SEUL</button></div>'}).join"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "async function applyServices(){"
+    ],
+    "new": "function publishOne(card){\n markServiceDirty(card);\n if(vpnDirty.has(card.dataset.id)||card.dataset.pending!=='true'){alert('Enregistrez les modifications de ce profil avant publication.');return}\n if(confirm('Publier uniquement ce profil ?'))return applyServices(card.dataset.id);\n}\nasync function applyServices(onlyId=null){"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "JSON.stringify({revision:vpnRevision})});vpnState(data);for(const p of data.profiles)"
+    ],
+    "new": "JSON.stringify(onlyId?{revision:vpnRevision,network_ids:[onlyId]}:{revision:vpnRevision})});vpnState(data);for(const p of data.profiles)"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "    $('vpnStatus').textContent=(data.applied_count?"
+    ],
+    "new": "    serviceViews();$('vpnStatus').textContent=(data.applied_count?"
+  },
+  {
+    "file": "vpn_profiles.py",
+    "old": [
+      "def validate_v3(network_id, protocol, config):"
+    ],
+    "new": "def validate_v3(network_id, protocol, config, *, switched=False):"
+  },
+  {
+    "file": "vpn_profiles.py",
+    "old": [
+      "    if network_id not in (\"moov_bf_v3\", \"orange_bf_v3\"):"
+    ],
+    "new": "    if not switched and network_id not in (\"moov_bf_v3\", \"orange_bf_v3\"):"
+  },
+  {
+    "file": "vpn_profiles.py",
+    "old": [
+      "    elif protocol == \"VLESS\" and not config.get(\"uri\"):"
+    ],
+    "new": "    elif protocol == \"UDP\" and switched:\n        field(\"host\", \"server_ip\")\n        field(\"username\")\n        field(\"password\")\n        port = config.setdefault(\"port\", config.get(\"ssh_port\", 22))\n        gateway = str(config.get(\"udpgw_port\", 7300))\n        if not gateway.isascii() or not gateway.isdigit() or not 1 <= int(gateway) <= 65535:\n            raise ValueError(\"Port UDPGW invalide.\")\n    elif protocol == \"VLESS\" and config.get(\"uri\") and (switched or network_id == \"orange_bf_v3\"):\n        import re\n        from urllib.parse import urlsplit, parse_qsl\n        uri = urlsplit(field(\"uri\"))\n        params = parse_qsl(uri.query, keep_blank_values=True)\n        query = dict(params)\n        if (uri.scheme != \"vless\" or not uri.hostname or not uri.port or uri.password or\n                not re.fullmatch(r\"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}\", uri.username or \"\") or\n                len(query) != len(params) or query.get(\"type\", query.get(\"network\", \"\")).lower() != \"ws\" or\n                query.get(\"security\", \"none\").lower() not in (\"tls\", \"none\")):\n            raise ValueError(\"Lien VLESS WebSocket invalide.\")\n        for k, v in ((\"address\", uri.hostname), (\"uuid\", uri.username), (\"port\", uri.port)):\n            if config.get(k) and str(config[k]).lower() != str(v).lower():\n                raise ValueError(\"Conflit entre le lien VLESS et le champ \" + k + \". Vérifiez votre configuration.\")\n        return\n    elif protocol == \"VLESS\" and not config.get(\"uri\"):"
+  },
+  {
+    "file": "vpn_drafts.py",
+    "old": [
+      "def _validate(profile):"
+    ],
+    "new": "def _validate(profile, *, switched=False):"
+  },
+  {
+    "file": "vpn_drafts.py",
+    "old": [
+      "if payload[\"enabled\"] and payload[\"network_id\"] in (\"moov_bf_v3\", \"orange_bf_v3\"):"
+    ],
+    "new": "if payload[\"enabled\"] and (switched or payload[\"network_id\"] in (\"moov_bf_v3\", \"orange_bf_v3\")):"
+  },
+  {
+    "file": "vpn_drafts.py",
+    "old": [
+      "validate_v3(payload[\"network_id\"], payload[\"protocol\"], config)"
+    ],
+    "new": "validate_v3(payload[\"network_id\"], payload[\"protocol\"], config, switched=switched)"
+  },
+  {
+    "file": "vpn_drafts.py",
+    "old": [
+      "        drafts[payload[\"network_id\"]] = {\"base_version\": row[\"version\"], \"profile\": payload}"
+    ],
+    "new": "        if row[\"protocol\"] != payload[\"protocol\"]:\n            payload = _validate(payload, switched=True)\n        drafts[payload[\"network_id\"]] = {\"base_version\": row[\"version\"], \"profile\": payload}"
+  },
+  {
+    "file": "vpn_drafts.py",
+    "old": [
+      "            validated.append(_validate(draft[\"profile\"]))"
+    ],
+    "new": "            current = next(row for row in rows if row[\"network_id\"] == network_id)\n            validated.append(_validate(draft[\"profile\"], switched=current[\"protocol\"] != draft[\"profile\"][\"protocol\"]))"
+  }
+]
