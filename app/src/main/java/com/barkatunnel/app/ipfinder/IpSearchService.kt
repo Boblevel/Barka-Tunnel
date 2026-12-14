@@ -17,6 +17,7 @@ class IpSearchService : Service() {
     private val foundVibration by lazy { IpFoundVibration(this) }
     private lateinit var criteria: IpSearchCriteria
     private var attempts = 0
+    private var previousIp: String? = null
     private var failures = 0
     private var waiting = false
     private var cyclePending = false
@@ -27,6 +28,8 @@ class IpSearchService : Service() {
             if (!active) return@postDelayed
             inspectIp()
             if (!active) return@postDelayed
+            val current = NetworkIpProvider.getCellularIpv4(this, includeVpn = false)
+            if (addressChanged(previousIp, current)) failures = 0
             if (failures >= 3) finishSearch(getString(R.string.ip_finder_cycle_failed))
             else nextCycle()
         }, 5000L)
@@ -98,6 +101,7 @@ class IpSearchService : Service() {
         if (wifi) { finishSearch(getString(R.string.ip_finder_turn_off_wifi)); return }
         val ip = NetworkIpProvider.getCellularIpv4(this, includeVpn = false)
         if (ip != null && criteria.matches(ip)) { success(ip); return }
+        previousIp = ip
         attempts++
         publish(getString(R.string.ip_finder_attempt_format, attempts))
         requestCycle()
@@ -112,7 +116,11 @@ class IpSearchService : Service() {
         }
         if (++readyRetries >= 21 || (readyRetries >= 4 && !BarkaAssistantService.isSelected(this))) {
             inspectIp()
-            if (active) finishSearch(getString(R.string.ip_finder_cycle_failed))
+            if (active) {
+                AppLogStore.add(this, if (!BarkaAssistantService.isReady())
+                    "IP Finder • Service assistant non connecté" else "IP Finder • Assistant occupé ou désélectionné")
+                finishSearch(getString(R.string.ip_finder_select_assistant))
+            }
         }
         else handler.postDelayed({ requestCycle() }, 1000)
     }
@@ -193,6 +201,9 @@ class IpSearchService : Service() {
         super.onDestroy()
     }
     companion object {
+        internal fun addressChanged(before: String?, after: String?) =
+            before != null && after != null && before != after
+
         const val CHANGED = "com.barkatunnel.app.IP_SEARCH_CHANGED"
         const val STOP = "com.barkatunnel.app.IP_SEARCH_STOP"
         private const val CHANNEL = "ip_search_progress"

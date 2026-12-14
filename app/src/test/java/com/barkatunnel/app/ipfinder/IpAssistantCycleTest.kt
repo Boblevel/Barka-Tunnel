@@ -1,0 +1,95 @@
+package com.barkatunnel.app.ipfinder
+
+import android.app.Application
+import android.os.Looper
+import android.provider.Settings
+import com.barkatunnel.app.ipfinder.assistant.BarkaAssistantService
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [23, 28, 33, 35], application = Application::class)
+class IpAssistantCycleTest {
+    private fun withService(test: (BarkaAssistantService) -> Unit) {
+        val ctl = Robolectric.buildService(BarkaAssistantService::class.java).create()
+        val service = ctl.get()
+        try {
+            service.onReady()
+            setRadio(service, false)
+            service.javaClass.getDeclaredMethod("beginAirplaneCycle").apply {
+                isAccessible = true
+            }.invoke(service)
+            test(service)
+        } finally {
+            setRadio(service, false)
+            ctl.destroy()
+        }
+    }
+
+    private fun setRadio(s: BarkaAssistantService, enabled: Boolean) {
+        Settings.Global.putInt(s.contentResolver, Settings.Global.AIRPLANE_MODE_ON, if (enabled) 1 else 0)
+    }
+    private fun read(s: BarkaAssistantService, field: String) =
+        s.javaClass.getDeclaredField(field).apply { isAccessible = true }.get(s)
+    private fun advance(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(ms, TimeUnit.MILLISECONDS)
+
+    @Test fun delayedStateWithoutVoiceTaskCallbackRestoresMobile() = withService { s ->
+        val id = read(s, "pendingCommand") as Long
+        assertFalse(BarkaAssistantService.claimCommand(id, false))
+        assertTrue(BarkaAssistantService.claimCommand(id, true))
+        assertFalse(BarkaAssistantService.claimCommand(id, true))
+        advance(2000)
+        assertTrue(read(s, "cycleInProgress") as Boolean)
+        setRadio(s, true)
+        advance(2000)
+        assertEquals(false, read(s, "requestedAirplaneState"))
+        setRadio(s, false)
+        advance(3000)
+        assertFalse(read(s, "cycleInProgress") as Boolean)
+    }
+
+    @Test fun earlyTaskCompletionDoesNotCloseBeforeStateChange() = withService { s ->
+        val session = com.barkatunnel.app.ipfinder.assistant.BarkaAssistantSession(s)
+        try {
+            session.javaClass.getDeclaredField("requestedState").apply { isAccessible = true }.setBoolean(session, true)
+            session.javaClass.getDeclaredMethod("awaitState", Integer.TYPE).apply { isAccessible = true }.invoke(session, 0)
+            val closed = session.javaClass.getDeclaredField("commandFinished").apply { isAccessible = true }
+            session.onTaskFinished(android.content.Intent(), 1)
+            advance(1000)
+            assertFalse(closed.getBoolean(session))
+            setRadio(s, true)
+            advance(500)
+            assertTrue(closed.getBoolean(session))
+        } finally { session.onDestroy() }
+    }
+
+    @Test fun stopRejectsLateActivation() = withService { s ->
+        val id = read(s, "pendingCommand") as Long
+        s.javaClass.getDeclaredMethod("cancelCycleAndRestoreNetwork").apply {
+            isAccessible = true
+        }.invoke(s)
+        assertFalse(BarkaAssistantService.claimCommand(id, true))
+        advance(2500)
+        assertFalse(read(s, "cycleInProgress") as Boolean)
+    }
+
+    @Test fun missingSessionExpiresAndRejectsStaleCommand() = withService { s ->
+        val id = read(s, "pendingCommand") as Long
+        advance(11000)
+        assertFalse(read(s, "cycleInProgress") as Boolean)
+        assertFalse(BarkaAssistantService.claimCommand(id, true))
+    }
+
+    @Test fun onlyARealAddressChangeResetsFailureCount() {
+        assertFalse(IpSearchService.addressChanged(null, "100.74.1.1"))
+        assertFalse(IpSearchService.addressChanged("100.74.1.1", null))
+        assertFalse(IpSearchService.addressChanged("100.74.1.1", "100.74.1.1"))
+        assertTrue(IpSearchService.addressChanged("100.74.1.1", "100.76.1.2"))
+    }
+}

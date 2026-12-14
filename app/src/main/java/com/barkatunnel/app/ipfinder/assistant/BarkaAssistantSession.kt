@@ -16,11 +16,8 @@ class BarkaAssistantSession(
 ) : VoiceInteractionSession(appContext) {
 
     private val handler = Handler(Looper.getMainLooper())
-    private var commandStarted = false
-    private var commandReported = false
     private var commandFinished = false
     private var requestedState = false
-    private var commandIssued = false
 
     override fun onPrepareShow(args: Bundle?, showFlags: Int) {
         super.onPrepareShow(args, showFlags)
@@ -38,24 +35,27 @@ class BarkaAssistantSession(
         }
 
         handler.removeCallbacksAndMessages(null)
-        commandReported = false
         commandFinished = false
-        commandStarted = true
         requestedState = args.getBoolean(BarkaAssistantService.KEY_AIRPLANE_MODE_ENABLED)
-        commandIssued = requestAirplaneMode(requestedState)
-        handler.postDelayed({
-            reportCommandIfNeeded()
-            finishAndRestoreIpFinder()
-        }, COMMAND_SETTLE_DELAY_MS)
+        if (!BarkaAssistantService.claimCommand(args.getLong(BarkaAssistantService.KEY_COMMAND), requestedState)) {
+            closeCommand()
+            return
+        }
+        if (requestAirplaneMode(requestedState)) awaitState(0) else closeCommand()
+    }
+
+    private fun awaitState(poll: Int) {
+        if (commandFinished) return
+        val enabled = Settings.Global.getInt(appContext.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+        if (enabled == requestedState || poll >= 40) closeCommand()
+        else handler.postDelayed({ awaitState(poll + 1) }, 250L)
     }
 
     override fun onTaskFinished(intent: Intent, taskId: Int) {
-        reportCommandIfNeeded()
-        finishAndRestoreIpFinder()
+        // The task may finish before the radio changes. The state observer owns closure.
     }
 
     override fun onDestroy() {
-        reportCommandIfNeeded()
         handler.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
@@ -68,20 +68,16 @@ class BarkaAssistantSession(
                 }
             )
             true
+        }.onFailure {
+            com.barkatunnel.app.journal.AppLogStore.add(appContext,
+                "IP Finder • Commande Android indisponible (${it.javaClass.simpleName})")
         }.getOrDefault(false)
 
-    private fun reportCommandIfNeeded() {
-        if (!commandStarted || commandReported) return
-        commandReported = true
-        BarkaAssistantService.reportSessionCommand(requestedState, commandIssued)
-    }
-
-    private fun finishAndRestoreIpFinder() {
+    private fun closeCommand() {
         if (commandFinished) return
         commandFinished = true
         handler.removeCallbacksAndMessages(null)
-        finish()
-        // Do not bring Barka to the foreground while the user is in another app.
+        runCatching { hide() }
     }
 
     private fun restoreIpFinderTask() {
@@ -127,7 +123,4 @@ class BarkaAssistantSession(
             )
         }
 
-    companion object {
-        private const val COMMAND_SETTLE_DELAY_MS = 450L
-    }
 }

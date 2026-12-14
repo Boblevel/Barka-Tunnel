@@ -18,6 +18,14 @@ class BarkaAssistantService : VoiceInteractionService() {
     private var restoringOnly = false
     private var cycleStartedAt = 0L
 
+    private var pendingCommand = 0L
+    private var confirmed = false
+    private var restoreAttempts = 0
+
+    private fun logStep(step: String) {
+        com.barkatunnel.app.journal.AppLogStore.add(this, "IP Finder • $step")
+    }
+
     override fun onReady() {
         super.onReady()
         activeService = this
@@ -46,6 +54,7 @@ class BarkaAssistantService : VoiceInteractionService() {
             cancelCycleAndRestoreNetwork()
             return false
         }
+        restoreAttempts = 0
         cycleStartedAt = android.os.SystemClock.elapsedRealtime()
         restoringOnly = false
         cycleInProgress = true
@@ -55,6 +64,8 @@ class BarkaAssistantService : VoiceInteractionService() {
 
     private fun cancelCycleAndRestoreNetwork() {
         handler.removeCallbacksAndMessages(null)
+        pendingCommand = 0
+        confirmed = false
         restoringOnly = true
         cycleInProgress = true
         requestedAirplaneState = false
@@ -82,46 +93,39 @@ class BarkaAssistantService : VoiceInteractionService() {
 
     private fun requestAirplaneState(enabled: Boolean) {
         if (!cycleInProgress) return
+        confirmed = false
         requestedAirplaneState = enabled
+        pendingCommand = 0
         if (!enabled && !isAirplaneModeEnabled()) {
             waitForAirplaneState(false, 0)
             return
         }
+        if (!enabled && ++restoreAttempts > 3) {
+            logStep("Désactivation non confirmée. Désactivez le mode avion manuellement.")
+            finishCycle(sendResult = !restoringOnly, succeeded = false)
+            return
+        }
+        pendingCommand = ++sequence
         runCatching {
             showSession(
                 Bundle().apply {
                     putString(KEY_SESSION_ACTION, SESSION_ACTION_SET_AIRPLANE_MODE)
                     putBoolean(KEY_AIRPLANE_MODE_ENABLED, enabled)
-                },
-                0
+                    putLong(KEY_COMMAND, pendingCommand)
+                }, 0
             )
         }.onFailure {
-            handler.postDelayed(
-                { if (cycleInProgress) requestAirplaneState(enabled) },
-                SESSION_RETRY_DELAY_MS
-            )
+            logStep("Session indisponible (${it.javaClass.simpleName})")
         }
-    }
-
-    private fun handleSessionCommand(enabled: Boolean, issued: Boolean) {
-        if (!cycleInProgress || requestedAirplaneState != enabled) return
-        if (!issued && isAirplaneModeEnabled() != enabled) {
-            if (!enabled) {
-                handler.postDelayed(
-                    { if (cycleInProgress) requestAirplaneState(false) },
-                    SESSION_RETRY_DELAY_MS
-                )
-            } else {
-                finishCycle(sendResult = !restoringOnly, succeeded = false)
-            }
-            return
-        }
-        waitForAirplaneState(enabled, poll = 0)
+        // Observe Android even if the voice task never calls onTaskFinished.
+        waitForAirplaneState(enabled, 0)
     }
 
     private fun waitForAirplaneState(enabled: Boolean, poll: Int) {
-        if (!cycleInProgress || requestedAirplaneState != enabled) return
+        if (!cycleInProgress || confirmed || requestedAirplaneState != enabled) return
         if (isAirplaneModeEnabled() == enabled) {
+            confirmed = true
+            pendingCommand = 0
             if (enabled) {
                 handler.postDelayed(
                     { if (cycleInProgress) requestAirplaneState(false) },
@@ -145,14 +149,15 @@ class BarkaAssistantService : VoiceInteractionService() {
                 STATE_POLL_DELAY_MS
             )
         } else if (!enabled) {
+            pendingCommand = 0
             // Une fois le mode avion activé, la priorité est toujours de le
-            // désactiver. On réessaie jusqu'au retour du réseau ou à l'arrêt
-            // demandé par l'utilisateur.
+            // désactiver. Les reprises restent limitées.
             handler.postDelayed(
                 { if (cycleInProgress) requestAirplaneState(false) },
                 SESSION_RETRY_DELAY_MS
             )
         } else {
+            logStep(if (pendingCommand != 0L) "Session sans réponse" else "Activation non confirmée par Android")
             finishCycle(sendResult = !restoringOnly, succeeded = false)
         }
     }
@@ -168,6 +173,7 @@ class BarkaAssistantService : VoiceInteractionService() {
         handler.removeCallbacksAndMessages(null)
         cycleInProgress = false
         requestedAirplaneState = null
+        pendingCommand = 0
         val shouldSend = sendResult
         restoringOnly = false
         if (shouldSend) {
@@ -180,6 +186,19 @@ class BarkaAssistantService : VoiceInteractionService() {
     }
 
     companion object {
+        internal const val KEY_COMMAND = "ip_finder_command"
+        private var sequence = 0L
+        internal fun isReady() = activeService != null
+
+        // Only the live command may run, never a delayed request after Stop.
+        internal fun claimCommand(id: Long, enabled: Boolean): Boolean {
+            val service = activeService ?: return false
+            if (id == 0L || service.pendingCommand != id || !service.cycleInProgress ||
+                service.requestedAirplaneState != enabled || service.confirmed) return false
+            service.pendingCommand = 0
+            return true
+        }
+
         const val ACTION_CYCLE_COMPLETED =
             "com.barkatunnel.app.action.ASSISTANT_AIRPLANE_CYCLE_COMPLETED"
         const val EXTRA_CYCLE_SUCCEEDED = "cycle_succeeded"
@@ -231,11 +250,7 @@ class BarkaAssistantService : VoiceInteractionService() {
 
         fun cancelAirplaneCycle(context: Context) {
             if (!isSelected(context)) return
-            activeService?.cancelCycleAndRestoreNetwork()
-        }
-
-        internal fun reportSessionCommand(enabled: Boolean, issued: Boolean) {
-            activeService?.handleSessionCommand(enabled, issued)
+            activeService?.takeIf { it.cycleInProgress && !it.restoringOnly }?.cancelCycleAndRestoreNetwork()
         }
 
         private const val AIRPLANE_HOLD_DELAY_MS = 1_500L
