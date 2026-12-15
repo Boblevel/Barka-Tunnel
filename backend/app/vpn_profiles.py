@@ -240,6 +240,8 @@ def validate_tls_config(config):
         raise ValueError("Le certificat TLS doit être vérifié.")
     if "tls_cert_sha256" in config:
         pin = config["tls_cert_sha256"]
+        if isinstance(pin, str):
+            pin = re.sub(r"^sha-?256\s+fingerprint\s*=\s*", "", pin.strip(), flags=re.I)
         if not isinstance(pin, str) or not re.fullmatch(r"(?:[a-fA-F0-9]{64}|(?:[a-fA-F0-9]{2}:){31}[a-fA-F0-9]{2})", pin.strip()):
             raise ValueError("Empreinte SHA-256 TLS invalide.")
         config["tls_cert_sha256"] = pin.strip().replace(":", "").lower()

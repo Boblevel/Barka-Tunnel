@@ -410,18 +410,38 @@ function addSshTlsCheck(el,box){
  button.type='button';button.className='ssh-tls-check';button.textContent='Tester TLS et SSH';
  result.className='small ssh-tls-result';result.setAttribute('role','status');
  result.style.cssText='white-space:pre-line;overflow-wrap:anywhere;min-width:0;user-select:text';
- const initial='Vérifie le certificat et la présence du service SSH sans envoyer les identifiants. Aucun enregistrement.';
- result.textContent=initial;
+ const initial='Test sans identifiants SSH. Aucun enregistrement automatique.';
+ const input=k=>box.querySelector('[data-config-key="'+k+'"]');
+ const field=k=>input(k).value.trim();
+ const action=(name,text,run)=>{
+  const b=document.createElement('button');b.type='button';b.className=name;b.textContent=text;
+  b.style.cssText='max-width:100%;white-space:normal;overflow-wrap:anywhere;margin-top:8px';
+  b.onclick=()=>{if(!vpnBusy&&!pending&&b.isConnected)run()};
+  result.append(document.createElement('br'),b);
+ };
+ function offerServerName(){
+  const host=field('host');
+  if(host.toLowerCase()!==field('sni').toLowerCase()&&/^[a-z0-9.-]+\.[a-z][a-z0-9-]*$/i.test(host))
+   action('ssh-test-domain','Tester le domaine du serveur',()=>test(true));
+ }
+ function fill(key,value){
+  const control=input(key);
+  control.value=value;control.dispatchEvent(new Event('input',{bubbles:true}));
+  result.textContent='Champ renseigné. Relancez le test avant d’enregistrer.';
+  offerServerName();
+ }
  let pending=null;
- el.resetSshTlsCheck=()=>{pending?.abort();pending=null;button.disabled=vpnBusy;result.textContent=initial};
- button.onclick=async()=>{
+ el.resetSshTlsCheck=()=>{
+  pending?.abort();pending=null;button.disabled=vpnBusy;
+  result.textContent=initial;offerServerName();
+ };
+ async function test(useHost){
   if(vpnBusy||pending)return;
   const raw=el.querySelector('.config');
   try{JSON.parse(raw.value)}catch{result.textContent='Corrigez le JSON avant le test.';return}
-  const field=k=>box.querySelector('[data-config-key="'+k+'"]').value.trim();
-  const host=field('host'),sni=field('sni'),port=Number(field('port'));
+  const host=field('host'),sni=useHost?host:field('sni'),port=Number(field('port'));
   if(!host||!sni||!Number.isInteger(port)||port<1||port>65535){
-   result.textContent='Renseignez le serveur, le port TLS et le domaine du certificat.';return;
+   result.textContent='Renseignez le serveur, le port TLS et le domaine du certificat.';offerServerName();return;
   }
   const controller=new AbortController();pending=controller;
   const timer=setTimeout(()=>controller.abort(),13000);
@@ -430,17 +450,33 @@ function addSshTlsCheck(el,box){
    const data=await api('/v1/admin/vpn/test-ssh-tls',{method:'POST',signal:controller.signal,body:JSON.stringify({host,port,sni})});
    if(pending!==controller||!button.isConnected)return;
    if(!/^[0-9a-f]{64}$/.test(data.tls_cert_sha256)||typeof data.ssh!=='boolean')throw new Error('Réponse de test invalide.');
-   const pin=field('tls_cert_sha256').replaceAll(':','').toLowerCase();
-   result.textContent=(data.ssh?'Certificat valide • service SSH détecté.':'Certificat valide • service SSH non confirmé.')+
-    (pin&&pin!==data.tls_cert_sha256?'\nAttention, l’empreinte du profil est différente.':'')+
+   const pin=field('tls_cert_sha256').replace(/^sha-?256\s+fingerprint\s*=\s*/i,'').replaceAll(':','').toLowerCase();
+   const match=pin===data.tls_cert_sha256;
+   result.textContent=(useHost?'Test séparé • SNI du profil inchangé.\n':'')+'SNI testé • '+sni+'\n'+
+    (data.ssh?'Certificat valide • service SSH détecté.':'Certificat valide • service SSH non confirmé.')+
+    '\nIdentifiants SSH non testés.'+
+    (pin?(match?'\nEmpreinte identique.':'\nAttention, l’empreinte du profil est différente. La connexion sera refusée avec cette empreinte.'):'')+
     '\nExpiration UTC • '+data.expires+'\nSHA-256\n'+data.tls_cert_sha256;
+   if(data.ssh&&useHost){
+    action('ssh-use-domain','Utiliser ce SNI',()=>fill('sni',sni));
+   }else if(data.ssh&&!match){
+    action('ssh-use-pin',pin?'Remplacer l’empreinte':'Renseigner l’empreinte',()=>{
+     if(confirm('Comparez cette empreinte avec celle de votre VPS. Après renouvellement du certificat, il faudra la mettre à jour. Continuer ?'))
+      fill('tls_cert_sha256',data.tls_cert_sha256);
+    });
+   }
   }catch(e){
-   if(pending===controller)result.textContent=controller.signal.aborted?'Délai du test dépassé.':e.message;
+   if(pending===controller){
+    result.textContent=controller.signal.aborted?'Délai du test dépassé.':e.message;
+    offerServerName();
+   }
   }finally{
    clearTimeout(timer);if(pending===controller){pending=null;button.disabled=vpnBusy}
   }
- };
+ }
+ button.onclick=()=>test(false);
  box.append(button,result);
+ el.resetSshTlsCheck();
 }
 function refreshProtocolFields(el){
  el.resetSshTlsCheck?.();el.resetSshTlsCheck=null;

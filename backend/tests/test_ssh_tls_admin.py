@@ -108,3 +108,37 @@ def test_real_local_tls_and_banner(tmp_path,monkeypatch):
             with pytest.raises(ssl.SSLCertVerificationError):
                 await api._probe_ssh_tls(target)
     asyncio.run(run())
+
+
+def test_dns_errors_and_shared_addresses_never_use_credentials(env, monkeypatch):
+    from app import vpn_drafts as api
+    target = api.SshTlsTarget(host="vpn.example.org", port=8443, sni="ssh.example.org")
+    async def run():
+        loop = asyncio.get_running_loop()
+        lookups = AsyncMock()
+        monkeypatch.setattr(loop, "getaddrinfo", lookups)
+        dial = AsyncMock()
+        monkeypatch.setattr(api.asyncio, "open_connection", dial)
+        a = [(0, 0, 0, "", ("1.1.1.1", 8443))]
+        b = [(0, 0, 0, "", ("8.8.8.8", 8443))]
+        for answers, reason in (([socket.gaierror()], "serveur TLS"), ([a, []], "le SNI"),
+                                ([a, b], "aucune adresse IP")):
+            lookups.side_effect = answers
+            with pytest.raises(HTTPException) as failure:
+                await api._probe_ssh_tls(target)
+            assert reason in failure.value.detail
+            dial.assert_not_awaited()
+        lookups.side_effect = [a+b, b]
+        assert await api._resolve_target(target) == ("8.8.8.8", target.sni)
+    asyncio.run(run())
+
+
+def test_accept_openssl_fingerprint_without_trusting_test_metadata(env):
+    from app.vpn_profiles import validate_tls_config
+    config = dict(host="ssh.example.org",sni="ssh.example.org",username="test",password="test",
+                  tls_cert_sha256="sha256 Fingerprint=" + ":".join(["CE"]*32))
+    validate_tls_config(config)
+    assert config["tls_cert_sha256"] == "ce"*32
+    for bad in ("sha256 Fingerprint=", "sha256 Fingerprint="+"XX"*32, "md5 Fingerprint="+"ee"*32):
+        with pytest.raises(ValueError):
+            validate_tls_config({**config, "tls_cert_sha256":bad})

@@ -32,6 +32,15 @@ class SshTlsEngine(private val config: VpnProfileConfig.SshTls, private val sock
                 chain.any { it is java.net.UnknownHostException } -> "SSH/TLS • nom du serveur introuvable."
                 chain.any { it is java.net.ConnectException || it is java.net.NoRouteToHostException } ->
                     "SSH/TLS • connexion au serveur impossible. Vérifiez le port."
+                chain.any { it is java.security.cert.CertificateExpiredException } ->
+                    "TLS • certificat expiré."
+                chain.any { it is java.security.cert.CertificateNotYetValidException } ->
+                    "TLS • certificat pas encore valide."
+                chain.any { it is java.security.cert.CertificateException &&
+                    (it.message.orEmpty().contains("hostname", true) ||
+                     it.message.orEmpty().contains("subject alternative", true) ||
+                     it.message.orEmpty().contains("No name matching", true)) } ->
+                    "TLS • le certificat ne couvre pas le nom SNI. Vérifiez le domaine du serveur."
                 chain.any { it is java.security.cert.CertificateException || it is javax.net.ssl.SSLPeerUnverifiedException } ->
                     "TLS • certificat rejeté. Vérifiez le nom, la chaîne et les dates."
                 chain.any { it is java.net.SocketTimeoutException || it is java.util.concurrent.TimeoutException } ->

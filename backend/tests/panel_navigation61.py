@@ -25,6 +25,9 @@ with sync_playwright() as pw:
   requests=[]
   def mock_test(route):
    requests.append(route.request.post_data_json)
+   if requests[-1]["sni"]=="other.invalid":
+    route.fulfill(status=400,json={"detail":"DNS • aucune adresse IP commune."})
+    return
    route.fulfill(json=dict(tls_cert_sha256="a"*64,expires="Jan 1 10:00:00 2027 GMT",ssh=True))
   page.route('https://panel.test/v1/admin/vpn/test-ssh-tls',mock_test)
   original=service.locator('.config').input_value()
@@ -43,11 +46,39 @@ with sync_playwright() as pw:
   service.locator('[data-config-key=tls_cert_sha256]').fill('')
   assert 'tls_cert_sha256' not in service.locator('.config').input_value()
   service.locator('[data-config-key=port]').fill('443')
+  sni=service.locator('[data-config-key=sni]')
+  sni.fill('other.invalid')
+  before=service.locator('.config').input_value()
+  service.locator('.ssh-tls-check').click()
+  service.locator('.ssh-tls-result').get_by_text('aucune adresse IP',exact=False).wait_for(timeout=5000)
+  service.locator('.ssh-test-domain').click()
+  service.locator('.ssh-use-domain').wait_for(timeout=5000)
+  assert requests[-1]==dict(host='test.invalid',port=443,sni='test.invalid')
+  assert service.locator('.config').input_value()==before
+  assert service.locator('.ssh-use-pin').count()==0
+  service.locator('.ssh-use-domain').click()
+  assert sni.input_value()=='test.invalid'
+  assert service.locator('.ssh-use-domain').count()==0
+  service.locator('.ssh-tls-check').click()
+  page.once('dialog',lambda dialog:dialog.dismiss())
+  service.locator('.ssh-use-pin').click()
+  pin=service.locator('[data-config-key=tls_cert_sha256]')
+  assert pin.input_value()==''
+  page.once('dialog',lambda dialog:dialog.accept())
+  service.locator('.ssh-use-pin').click()
+  assert pin.input_value()=='a'*64
+  assert service.locator('.ssh-use-pin').count()==0
+  service.locator('.ssh-tls-check').click()
+  service.locator('.ssh-tls-result').get_by_text('Empreinte identique',exact=False).wait_for(timeout=5000)
+  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
+  pin.fill('')
+  assert page.evaluate("vpnDirty.size")==0
   page.locator('#services .service:visible .priority').fill('7')
   page.locator('#serviceBack').click()
   page.locator('#serviceIndex button').first.click()
   assert page.locator('#services .service:visible .priority').input_value()=='7'
   page.evaluate('data=>{latestResellers=data;renderResellers();showPage("resellers")}',resellers)
+  page.evaluate("window.scrollTo({top:0,behavior:\"instant\"})")
   page.locator('#resellers summary').first.click()
   assert page.locator('#resellers .reseller-card:visible').count()==1
   assert page.locator('#resellers .reseller-body:visible').count()==1

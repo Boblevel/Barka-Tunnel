@@ -46,13 +46,15 @@ async def _resolve_target(target):
             raise HTTPException(400, "Indiquez le domaine complet du certificat TLS.")
         return name
 
-    async def resolve(name):
-        records = await asyncio.get_running_loop().getaddrinfo(
-            domain(name) + ".", target.port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
-        addresses = [_public_target(row[4][0]) for row in records]
-        if not addresses:
-            raise socket.gaierror()
-        return addresses
+    async def resolve(name, label):
+        try:
+            records = await asyncio.get_running_loop().getaddrinfo(
+                domain(name) + ".", target.port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+        except socket.gaierror:
+            records = []
+        if not records:
+            raise HTTPException(502, f"DNS • résolution impossible pour {label}. Vérifiez le domaine et ses enregistrements.")
+        return [_public_target(row[4][0]) for row in records]
 
     domain(sni)
     if "%" in host:
@@ -60,12 +62,12 @@ async def _resolve_target(target):
     try:
         addresses = [_public_target(host)]
     except ValueError:
-        addresses = await resolve(host)
+        addresses = await resolve(host, "le serveur TLS")
     if host != sni:
-        valid = set(await resolve(sni))
+        valid = set(await resolve(sni, "le SNI"))
         addresses = [ip for ip in addresses if ip in valid]
         if not addresses:
-            raise HTTPException(400, "Le domaine du certificat ne pointe pas vers ce serveur.")
+            raise HTTPException(400, "DNS • le SNI et le serveur ne partagent aucune adresse IP. Le certificat et le compte SSH n’ont pas été testés.")
     return str(min(addresses, key=lambda ip: ip.version)), sni
 
 
@@ -115,6 +117,8 @@ async def test_ssh_tls(body: SshTlsTarget, response: Response):
         detail = "Négociation TLS impossible. Vérifiez le port TLS."
     except TimeoutError:
         detail = "Délai de connexion dépassé."
+    except ConnectionRefusedError:
+        detail = "Connexion refusée. Vérifiez que le service TLS écoute sur ce port."
     except OSError:
         detail = "Connexion impossible. Vérifiez le serveur et le port."
     raise HTTPException(502, detail)

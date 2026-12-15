@@ -48,6 +48,34 @@ class SshTlsProfileTest {
             }
         }
     }
+    @Test fun importedCoordinatesAndOpenSslFingerprint() {
+        val export = org.json.JSONObject()
+            .put("ssl_host", "192.0.2.3").put("ssl_port", 8443)
+            .put("ssl_ssh_host", "192.0.2.3").put("ssl_sni", "ssh.example.org")
+            .put("username", "user").put("password", " test ").put("ssl_verify", true)
+            .put("tls_cert_sha256", "sha256 Fingerprint=" + List(32) { "AB" }.joinToString(":"))
+        fun parse() = VpnProfileConfigParser.parse(VpnProfileProtocol.SSH_TLS, export.toString()) as VpnProfileConfig.SshTls
+        val parsed = parse()
+        assertEquals("192.0.2.3", parsed.host)
+        assertEquals(8443, parsed.port)
+        assertEquals("ssh.example.org", parsed.sni)
+        assertEquals(" test ", parsed.password)
+        assertEquals("ab".repeat(32), parsed.certificateSha256)
+        export.put("sni", "different.example.org")
+        assertThrows(BarkaBackendException::class.java) { parse() }
+        export.remove("sni")
+        export.put("ssl_ssh_host", "192.0.2.4")
+        assertThrows(BarkaBackendException::class.java) { parse() }
+    }
+    @Test fun explicitCertificateDiagnosticsDoNotExposeNames() {
+        val engine = com.barkatunnel.app.vpnc6.SshTlsEngine
+        val cert = java.security.cert.CertificateException("No subject alternative name matching secret.invalid")
+        val error = javax.net.ssl.SSLHandshakeException("private").apply { initCause(cert) }
+        assertTrue(engine.failureSummary(error)!!.contains("SNI"))
+        assertFalse(engine.failureSummary(error)!!.contains("secret"))
+        assertTrue(engine.failureSummary(java.security.cert.CertificateExpiredException())!!.contains("expiré"))
+        assertTrue(engine.failureSummary(java.security.cert.CertificateNotYetValidException())!!.contains("pas encore"))
+    }
     @Test fun passwordWhitespaceIsPreserved() {
         val parsed = VpnProfileConfigParser.parse(VpnProfileProtocol.SSH_TLS,
             config.replace("\"password\":\"test\"", "\"password\":\" test \"")) as VpnProfileConfig.SshTls

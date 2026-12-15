@@ -70,10 +70,21 @@ object VpnProfileConfigParser {
 
         return when (protocol) {
             VpnProfileProtocol.SSH_TLS -> {
+                // Accept the same direct SSH/TLS exports as the admin panel.
+                for (key in listOf("host", "port", "sni")) {
+                    val alias = "ssl_$key"
+                    if (!json.has(alias)) continue
+                    if (json.has(key) && json.opt(key) != json.opt(alias))
+                        throw BarkaBackendException("Valeurs TLS contradictoires pour $key")
+                    json.put(key, json.get(alias))
+                }
+                if (json.has("ssl_ssh_host") && json.opt("ssl_ssh_host") != json.opt("host"))
+                    throw BarkaBackendException("Le SSH doit passer directement par le serveur TLS.")
                 if (json.optBoolean("allow_insecure", false) || (json.has("ssl_verify") && json.opt("ssl_verify") != true))
                     throw BarkaBackendException("Le certificat TLS doit être vérifié.")
                 val pin = if (json.has("tls_cert_sha256")) {
                     val hex = json.optString("tls_cert_sha256").trim()
+                        .replaceFirst(Regex("""^sha-?256\s+fingerprint\s*=\s*""", RegexOption.IGNORE_CASE), "")
                     if (!hex.matches(Regex("(?:[A-Fa-f0-9]{64}|(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2})")))
                         throw BarkaBackendException("Empreinte SHA-256 TLS invalide.")
                     hex.replace(":", "").lowercase()
