@@ -381,7 +381,7 @@ serviceViews();
 function setJsonVisibility(el,visible){const input=el.querySelector('.config');input.hidden=!visible;input.readOnly=!visible;el.querySelector('.json-label').hidden=!visible;const button=el.querySelector('.json-toggle');button.textContent=visible?'MASQUER LE JSON':'AFFICHER LE JSON';button.setAttribute('aria-expanded',String(visible))}
 function toggleJson(button){const el=button.closest('.service');setJsonVisibility(el,el.querySelector('.config').hidden)}
 function toggleAllJson(button){const show=button.getAttribute('aria-expanded')!=='true';document.querySelectorAll('#services .service').forEach(el=>setJsonVisibility(el,show));button.setAttribute('aria-expanded',String(show));button.textContent=show?'MASQUER TOUS LES JSON':'AFFICHER TOUS LES JSON'}
-function syncJsonFields(input){const el=input.closest('.service');try{const value=JSON.parse(input.value);if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();input.setCustomValidity('');refreshProtocolFields(el)}catch{input.setCustomValidity('JSON invalide : les derniers champs valides sont conservés.');el.querySelector('.service-note').textContent='JSON invalide — corrigez avant enregistrement.'}markServiceDirty(el)}
+function syncJsonFields(input){const el=input.closest('.service');el.resetSshTlsCheck?.();try{const value=JSON.parse(input.value);if(!value||typeof value!=='object'||Array.isArray(value))throw new Error();input.setCustomValidity('');refreshProtocolFields(el)}catch{input.setCustomValidity('JSON invalide : les derniers champs valides sont conservés.');el.querySelector('.service-note').textContent='JSON invalide — corrigez avant enregistrement.'}markServiceDirty(el)}
 // Keep URI options, legacy keys and advanced settings when editing individual fields.
 function vlessUri(cfg){if(!cfg.uri)return null;const uri=new URL(cfg.uri);if(uri.protocol!=='vless:')throw new Error('URI VLESS invalide');return uri}
 const uriKeys={network:'type',path:'path',security:'security',host:'host',sni:'sni',encryption:'encryption',fingerprint:'fp'};
@@ -405,7 +405,45 @@ function writeConfigField(cfg,key,value,aliases){
  cfg[existing]=value;
  if(key==='proxy_host'&&value&&uri){cfg.network=readConfigField(cfg,'network',[],'ws');cfg.security=readConfigField(cfg,'security',[],'none')}
 }
+function addSshTlsCheck(el,box){
+ const button=document.createElement('button'),result=document.createElement('div');
+ button.type='button';button.className='ssh-tls-check';button.textContent='Tester TLS et SSH';
+ result.className='small ssh-tls-result';result.setAttribute('role','status');
+ result.style.cssText='white-space:pre-line;overflow-wrap:anywhere;min-width:0;user-select:text';
+ const initial='Vérifie le certificat et la présence du service SSH sans envoyer les identifiants. Aucun enregistrement.';
+ result.textContent=initial;
+ let pending=null;
+ el.resetSshTlsCheck=()=>{pending?.abort();pending=null;button.disabled=vpnBusy;result.textContent=initial};
+ button.onclick=async()=>{
+  if(vpnBusy||pending)return;
+  const raw=el.querySelector('.config');
+  try{JSON.parse(raw.value)}catch{result.textContent='Corrigez le JSON avant le test.';return}
+  const field=k=>box.querySelector('[data-config-key="'+k+'"]').value.trim();
+  const host=field('host'),sni=field('sni'),port=Number(field('port'));
+  if(!host||!sni||!Number.isInteger(port)||port<1||port>65535){
+   result.textContent='Renseignez le serveur, le port TLS et le domaine du certificat.';return;
+  }
+  const controller=new AbortController();pending=controller;
+  const timer=setTimeout(()=>controller.abort(),13000);
+  button.disabled=true;result.textContent='Vérification en cours…';
+  try{
+   const data=await api('/v1/admin/vpn/test-ssh-tls',{method:'POST',signal:controller.signal,body:JSON.stringify({host,port,sni})});
+   if(pending!==controller||!button.isConnected)return;
+   if(!/^[0-9a-f]{64}$/.test(data.tls_cert_sha256)||typeof data.ssh!=='boolean')throw new Error('Réponse de test invalide.');
+   const pin=field('tls_cert_sha256').replaceAll(':','').toLowerCase();
+   result.textContent=(data.ssh?'Certificat valide • service SSH détecté.':'Certificat valide • service SSH non confirmé.')+
+    (pin&&pin!==data.tls_cert_sha256?'\nAttention, l’empreinte du profil est différente.':'')+
+    '\nExpiration UTC • '+data.expires+'\nSHA-256\n'+data.tls_cert_sha256;
+  }catch(e){
+   if(pending===controller)result.textContent=controller.signal.aborted?'Délai du test dépassé.':e.message;
+  }finally{
+   clearTimeout(timer);if(pending===controller){pending=null;button.disabled=vpnBusy}
+  }
+ };
+ box.append(button,result);
+}
 function refreshProtocolFields(el){
+ el.resetSshTlsCheck?.();el.resetSshTlsCheck=null;
  const box=el.querySelector('.protocol-fields');let cfg;
  try{cfg=JSON.parse(el.querySelector('.config').value||'{}')}catch{return}
  if(!cfg||typeof cfg!=='object'||Array.isArray(cfg))return;
@@ -429,7 +467,7 @@ function refreshProtocolFields(el){
 
  const credentials=[['username','Utilisateur SSH'],['password','Mot de passe SSH','password']];
  const gateway=[['udpgw_host','Serveur UDPGW','text','127.0.0.1'],['udpgw_port','Port UDPGW','number',7300]];
- const fields=protocol==='SSH_TLS'?[['host','Serveur TLS (domaine ou IP)'],['port','Port TLS','number',443],['sni','SNI : domaine du certificat TLS'],...credentials,...gateway]:
+ const fields=protocol==='SSH_TLS'?[['host','Serveur TLS (domaine ou IP)','text','',['ssl_host']],['port','Port TLS','number',443,['ssl_port']],['sni','SNI : domaine du certificat TLS','text','',['ssl_sni']],['tls_cert_sha256','SHA-256 facultatif • à actualiser si le certificat change'],...credentials,...gateway]:
  protocol==='SLOWDNS'?[['host','Adresse du serveur','text','',['server_ip']],['ssh_domain','Domaine SSH','text','',['ssh_host']],['ssh_port','Port SSH','number',22,['port']],...credentials,['dns','Résolveur DNS','text','1.1.1.1',['dns_server','dns_resolver']],['nameserver','Name Server / domaine du tunnel','text','',['name_server','ns','tunnel_domain']],['dns_public_key','Clé publique DNS','text','',['dnstt_public_key','public_key','publicKey']]]:
  protocol==='UDP'?[['host','Adresse du serveur SSH','text','',['server_ip']],['ssh_domain','Domaine SSH (facultatif)','text','',['ssh_host']],['port','Port SSH','number',22,['ssh_port']],...credentials,...gateway]:
  protocol==='VLESS'?[['address','Serveur cible'],['port','Port cible','number',443],['uuid','UUID VLESS','password'],['network','Transport','network','ws'],['security','Sécurité','security','tls'],['path','Chemin WebSocket','text','/'],['sni','SNI TLS'],['host','Host WebSocket — domaine à remplacer'],['ip','IP de connexion (facultatif)','text','',['server_ip']],['encryption','Chiffrement VLESS','encryption','none'],['fingerprint','Empreinte TLS (facultatif)'],['pinned_cert_sha256','Empreinte SHA-256 du certificat (facultatif)'],['verify_cert_name','Nom attendu dans le certificat TLS (distinct du SNI)'],['proxy_host','Adresse du proxy HTTP (facultatif)'],['proxy_port','Port du proxy HTTP','number','']]:[];
@@ -455,11 +493,18 @@ function refreshProtocolFields(el){
      const hint=el.querySelector('.global-host-note');if(hint)hint.textContent=value;
     }
    }
+   else if(protocol==='SSH_TLS'){
+    el.resetSshTlsCheck?.();
+    if(key==='host'&&current.ssl_ssh_host===(current.host??current.ssl_host))delete current.ssl_ssh_host;
+    for(const alias of aliases)delete current[alias];
+    if(key==='tls_cert_sha256'&&!value.trim())delete current[key];else current[key]=value;
+   }
    else {const existing=[key,...aliases].find(k=>current[k]!==undefined&&current[k]!==null&&current[k]!=='')||key;current[existing]=value}
    el.querySelector('.config').value=JSON.stringify(current,null,2);input.setCustomValidity('');markServiceDirty(el)
   }catch{input.setCustomValidity('Configuration invalide : vérifiez le JSON ou l’adresse.')}});
   label.appendChild(input);box.appendChild(label);
  }
+ if(protocol==='SSH_TLS')addSshTlsCheck(el,box);
  if(protocol==='VLESS'&&!['orange_bf','orange_bf_v2','orange_bf_v3'].includes(el.dataset.id)){
   const ml=document.createElement('label');ml.textContent='Mux';const mux=document.createElement('input');mux.type='checkbox';mux.checked=cfg.mux===true;
   mux.addEventListener('change',()=>{const c=JSON.parse(el.querySelector('.config').value);c.mux=mux.checked;el.querySelector('.config').value=JSON.stringify(c,null,2);markServiceDirty(el)});ml.appendChild(mux);box.appendChild(ml);

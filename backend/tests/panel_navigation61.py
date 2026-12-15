@@ -21,6 +21,28 @@ with sync_playwright() as pw:
   assert page.locator('#services .service:visible').count()==0
   page.locator('#serviceIndex button').first.click()
   assert page.locator('#services .service:visible').count()==1
+  service=page.locator('#services .service:visible')
+  requests=[]
+  def mock_test(route):
+   requests.append(route.request.post_data_json)
+   route.fulfill(json=dict(tls_cert_sha256="a"*64,expires="Jan 1 10:00:00 2027 GMT",ssh=True))
+  page.route('https://panel.test/v1/admin/vpn/test-ssh-tls',mock_test)
+  original=service.locator('.config').input_value()
+  service.locator('.ssh-tls-check').click()
+  service.locator('.ssh-tls-result').get_by_text("service SSH détecté",exact=False).wait_for(timeout=3000)
+  assert requests==[dict(host="test.invalid",port=443,sni="test.invalid")]
+  assert "a"*64 in service.locator('.ssh-tls-result').inner_text()
+  assert service.locator('.config').input_value()==original and page.evaluate("vpnDirty.size")==0
+  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
+  service.locator('[data-config-key=port]').fill('8443')
+  assert "a"*64 not in service.locator('.ssh-tls-result').inner_text()
+  service.locator('[data-config-key=tls_cert_sha256]').fill('b'*64)
+  service.locator('.ssh-tls-check').click()
+  service.locator('.ssh-tls-result').get_by_text("différente",exact=False).wait_for(timeout=3000)
+  assert requests[-1]["port"]==8443
+  service.locator('[data-config-key=tls_cert_sha256]').fill('')
+  assert 'tls_cert_sha256' not in service.locator('.config').input_value()
+  service.locator('[data-config-key=port]').fill('443')
   page.locator('#services .service:visible .priority').fill('7')
   page.locator('#serviceBack').click()
   page.locator('#serviceIndex button').first.click()

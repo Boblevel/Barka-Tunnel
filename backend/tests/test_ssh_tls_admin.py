@@ -1,0 +1,110 @@
+"""No external servers, real credentials or production database in these tests."""
+import asyncio
+import hashlib
+import socket
+import ssl
+import subprocess
+from unittest.mock import AsyncMock
+import pytest
+from fastapi import HTTPException
+from test_saspay_resellers_updates import env, client_for
+
+
+def test_only_admin_checks_without_credentials_or_profile_writes(env, monkeypatch):
+    from app import vpn_drafts as api
+    target = dict(host="ssh.example.org", port=8443, sni="ssh.example.org")
+    route = "/v1/admin/vpn/test-ssh-tls"
+    probe = AsyncMock(return_value={"ssh": True, "expires": "test", "tls_cert_sha256": "a"*64})
+    monkeypatch.setattr(api, "_probe_ssh_tls", probe)
+    with client_for(env[5]) as client:
+        before = client.get("/v1/admin/vpn/drafts").json()
+        assert client.post(route, json=target, headers={"X-Admin-Token":"bad"}).status_code == 401
+        for extra in ({"password":"invalid"}, {"port":True}, {"port":65536}, {"port":0}):
+            assert client.post(route, json={**target, **extra}).status_code == 422
+        probe.assert_not_awaited()
+        reply = client.post(route, json=target)
+        assert reply.headers["cache-control"] == "no-store" and reply.json() == probe.return_value
+        assert probe.await_args.args[0].model_dump() == target
+        for error in (TimeoutError("secret"), socket.gaierror("secret"), ssl.SSLError("secret")):
+            probe.side_effect = error
+            reply = client.post(route, json=target)
+            assert reply.status_code == 502 and "secret" not in reply.text
+        assert client.get("/v1/admin/vpn/drafts").json() == before
+
+
+def test_vps_export_normalized_and_published_only_on_request(env):
+    device = "test-new-ssh-tls"
+    env[1].start_trial(device)
+    config = dict(ssl_host="ssh.example.org",ssl_sni="ssh.example.org",ssl_port=8443,
+                  ssl_ssh_host="ssh.example.org", username="fixture", password=" test ",
+                  ssl_verify=True,tls_cert_sha256="AB:"*31+"AB",tls_test_status="ok")
+    with client_for(env[5]) as c:
+        route = "/v1/admin/vpn/drafts"
+        state = c.get(route).json()
+        profile = next(p for p in state["profiles"] if p["network_id"]=="moov_tiktok")
+        profile.update(protocol="SSH_TLS",enabled=True,maintenance=False)
+        def save(**updates):
+            return c.put(route,json={"revision":state["revision"],"profile":{**profile,"config":{**config,**updates}}})
+        for invalid in (dict(ssl_verify=False),dict(host="conflict"),dict(ssl_port=-1),
+                        dict(ssl_ssh_host="different"),dict(tls_cert_sha256="wrong")):
+            assert save(**invalid).status_code==400
+        saved = save()
+        assert saved.status_code==200, saved.text
+        assert c.post("/v1/admin/vpn/apply",json={"revision":saved.json()["revision"],"network_ids":["moov_tiktok"]}).status_code==200
+        result = c.post("/v1/vpn/profile",json={"device_id":device,"network_id":"moov_tiktok"}).json()
+        assert result["config"] == dict(host="ssh.example.org",sni="ssh.example.org",port=8443,
+                     username="fixture",password=" test ",ssl_verify=True,tls_cert_sha256="ab"*32)
+
+
+def test_no_internal_address_or_mixed_dns(monkeypatch):
+    from app import vpn_drafts as api
+    for ip in ("127.0.0.1","169.254.169.254","::1","::ffff:127.0.0.1","10.1.1.1","fc00::1",
+               "64:ff9b::a00:1","100.64.1.1","168.63.129.16","224.0.0.1"):
+        with pytest.raises(HTTPException):
+            api._public_target(ip)
+    async def run():
+        loop = asyncio.get_running_loop()
+        resolver = AsyncMock(return_value=[(0,0,0,"",(ip,443)) for ip in ("1.1.1.1","127.0.0.1")])
+        monkeypatch.setattr(loop,"getaddrinfo",resolver)
+        target = api.SshTlsTarget(host="ssh.example.org",sni="ssh.example.org",port=443)
+        with pytest.raises(HTTPException):
+            await api._resolve_target(target)
+        resolver.return_value = resolver.return_value[:1]
+        assert await api._resolve_target(target)==("1.1.1.1","ssh.example.org")
+        target.host="8.8.8.8"
+        with pytest.raises(HTTPException):
+            await api._resolve_target(target)
+    asyncio.run(run())
+
+
+def test_real_local_tls_and_banner(tmp_path,monkeypatch):
+    from app import vpn_drafts as api
+    cert, key = tmp_path/"server.pem", tmp_path/"key.pem"
+    subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
+                    "-subj","/CN=ssh.example.org","-addext","subjectAltName=DNS:ssh.example.org",
+                    "-keyout",str(key),"-out",str(cert)],check=True,capture_output=True)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert,key)
+    digest = hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert.read_text())).hexdigest()
+    async def run():
+        banner = b"Welcome\r\nSSH-2.0-OpenSSH_test\r\n"
+        async def greet(reader,writer):
+            writer.write(banner)
+            await writer.drain()
+            writer.close()
+        async def local(target):
+            return "127.0.0.1",target.sni
+        monkeypatch.setattr(api,"_resolve_target",local)
+        async with await asyncio.start_server(greet,"127.0.0.1",0,ssl=context) as server:
+            target=api.SshTlsTarget(host="ssh.example.org",sni="ssh.example.org",port=server.sockets[0].getsockname()[1])
+            with pytest.raises(ssl.SSLCertVerificationError):
+                await api._probe_ssh_tls(target)
+            monkeypatch.setenv("SSL_CERT_FILE",str(cert))
+            result=await api._probe_ssh_tls(target)
+            assert result["ssh"] and result["tls_cert_sha256"]==digest
+            banner=b"HTTP/1.1 200 OK\r\n"
+            assert not (await api._probe_ssh_tls(target))["ssh"]
+            target.sni="other.example.org"
+            with pytest.raises(ssl.SSLCertVerificationError):
+                await api._probe_ssh_tls(target)
+    asyncio.run(run())

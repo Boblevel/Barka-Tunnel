@@ -321,6 +321,9 @@ class BarkaVpnService : VpnService() {
                 lastFailure?.message ?: "Échec interne de la connexion."
             )
             Log.w(TAG, "Connection failed after retries: $finalMessage")
+            if (protocol == VpnProfileProtocol.SSH_TLS) {
+                SshTlsEngine.failureSummary(lastFailure)?.let { AppLogStore.add(this, it) }
+            }
             AppLogStore.add(this, "Impossible de se connecter.")
             activeSession = null
             updateRuntimeState(RuntimeConnectionState.DISCONNECTED, null, 0L)

@@ -17,6 +17,37 @@ class SshTlsProfileTest {
             for(protocol in VpnProfileProtocol.entries)assertTrue(VpnProfilePolicy.validate(network,protocol))
         assertFalse(VpnProfilePolicy.validate("unknown",VpnProfileProtocol.SSH_TLS))
     }
+    @Test fun explicitPinAndDifferentServers() {
+        val hex = "BA:78:16:BF:8F:01:CF:EA:41:41:40:DE:5D:AE:22:23:B0:03:61:A3:96:17:7A:9C:B4:10:FF:61:F2:00:15:AD"
+        val parsed = VpnProfileConfigParser.parse(VpnProfileProtocol.SSH_TLS,
+            """{"host":"192.0.2.1","port":8443,"sni":"new.example.org","username":"u","password":"p","ssl_verify":true,"tls_cert_sha256":"$hex"}""") as VpnProfileConfig.SshTls
+        assertEquals(8443, parsed.port)
+        assertEquals("192.0.2.1", parsed.host)
+        assertEquals("new.example.org", parsed.sni)
+        val engine = com.barkatunnel.app.vpnc6.SshTlsEngine
+        engine.verifyFingerprint(parsed.certificateSha256!!, "abc".toByteArray())
+        val error = runCatching { engine.verifyFingerprint(parsed.certificateSha256, "xyz".toByteArray()) }.exceptionOrNull()
+        assertTrue(error is java.security.cert.CertificateException)
+        assertTrue(engine.failureSummary(error)!!.contains("empreinte"))
+        val other = VpnProfileConfigParser.parse(VpnProfileProtocol.SSH_TLS,config) as VpnProfileConfig.SshTls
+        assertNull(other.certificateSha256)
+    }
+    @Test fun tlsDiagnosticsAreRedacted() {
+        val engine = com.barkatunnel.app.vpnc6.SshTlsEngine
+        val error = IllegalStateException("private", javax.net.ssl.SSLHandshakeException("private")
+            .apply { initCause(java.security.cert.CertificateException("private")) })
+        assertTrue(engine.failureSummary(error)!!.contains("certificat"))
+        assertFalse(engine.failureSummary(error)!!.contains("private"))
+        assertEquals("SSH • authentification refusée.",engine.failureSummary(com.jcraft.jsch.JSchException("Auth fail private")))
+        assertNull(engine.failureSummary(IllegalArgumentException("private")))
+    }
+    @Test fun invalidPinOrDisabledValidationRejected() {
+        for (field in listOf(""""tls_cert_sha256":"wrong"""",""""ssl_verify":false""")) {
+            assertThrows(BarkaBackendException::class.java) {
+                VpnProfileConfigParser.parse(VpnProfileProtocol.SSH_TLS,config.dropLast(1)+",$field}")
+            }
+        }
+    }
     @Test fun passwordWhitespaceIsPreserved() {
         val parsed = VpnProfileConfigParser.parse(VpnProfileProtocol.SSH_TLS,
             config.replace("\"password\":\"test\"", "\"password\":\" test \"")) as VpnProfileConfig.SshTls

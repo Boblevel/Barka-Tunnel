@@ -224,6 +224,25 @@ def upsert_admin_profile(payload: dict) -> dict:
 
 
 def validate_tls_config(config):
+    import re
+    # Convert exports at save time so older Android clients receive Barka keys.
+    for key, alias in (("host", "ssl_host"), ("port", "ssl_port"), ("sni", "ssl_sni")):
+        if alias in config:
+            if key in config and config[key] != config[alias]:
+                raise ValueError("Valeurs TLS contradictoires pour " + key)
+            config[key] = config.pop(alias)
+    if "ssl_ssh_host" in config and config["ssl_ssh_host"] != config.get("host"):
+        raise ValueError("Le SSH doit passer directement par le serveur TLS.")
+    config.pop("ssl_ssh_host", None)
+    for key in ("tls_test_at", "tls_test_status", "tls_test_message"):
+        config.pop(key, None)
+    if config.get("ssl_verify", True) is not True:
+        raise ValueError("Le certificat TLS doit être vérifié.")
+    if "tls_cert_sha256" in config:
+        pin = config["tls_cert_sha256"]
+        if not isinstance(pin, str) or not re.fullmatch(r"(?:[a-fA-F0-9]{64}|(?:[a-fA-F0-9]{2}:){31}[a-fA-F0-9]{2})", pin.strip()):
+            raise ValueError("Empreinte SHA-256 TLS invalide.")
+        config["tls_cert_sha256"] = pin.strip().replace(":", "").lower()
     for key in ('host','sni','username','password'):
         if not isinstance(config.get(key),str) or not config[key].strip():
             raise ValueError('Champ TLS manquant : '+key)

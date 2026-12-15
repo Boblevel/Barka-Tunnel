@@ -16,6 +16,35 @@ class SshTlsEngine(private val config: VpnProfileConfig.SshTls, private val sock
     private fun checkActive() {
         if (stopped || isCancelled() || Thread.currentThread().isInterrupted) throw InterruptedException("Connexion annulée.")
     }
+    private class PinMismatch : java.security.cert.CertificateException()
+    internal companion object {
+        fun verifyFingerprint(expected: String, der: ByteArray) {
+            val actual = java.security.MessageDigest.getInstance("SHA-256").digest(der)
+                .joinToString("") { "%02x".format(it) }
+            if (expected != actual) throw PinMismatch()
+        }
+
+        // Do not expose exception messages, endpoints or credentials in the journal.
+        fun failureSummary(error: Throwable?): String? {
+            val chain = generateSequence(error) { it.cause }.take(12).toList()
+            return when {
+                chain.any { it is PinMismatch } -> "TLS • empreinte du certificat différente de celle du profil."
+                chain.any { it is java.net.UnknownHostException } -> "SSH/TLS • nom du serveur introuvable."
+                chain.any { it is java.net.ConnectException || it is java.net.NoRouteToHostException } ->
+                    "SSH/TLS • connexion au serveur impossible. Vérifiez le port."
+                chain.any { it is java.security.cert.CertificateException || it is javax.net.ssl.SSLPeerUnverifiedException } ->
+                    "TLS • certificat rejeté. Vérifiez le nom, la chaîne et les dates."
+                chain.any { it is java.net.SocketTimeoutException || it is java.util.concurrent.TimeoutException } ->
+                    "SSH/TLS • délai de connexion dépassé."
+                chain.any { it is javax.net.ssl.SSLException } -> "TLS • négociation impossible."
+                chain.any { it is com.jcraft.jsch.JSchException && it.message.orEmpty().startsWith("Auth fail", true) } ->
+                    "SSH • authentification refusée."
+                chain.any { it is com.jcraft.jsch.JSchException } -> "SSH • échec de la session."
+                else -> null
+            }
+        }
+    }
+
     private val factory = object : SocketFactory {
         override fun createSocket(host: String, port: Int): Socket {
             val raw = Socket().apply { tcpNoDelay = true }; transport = raw
@@ -30,6 +59,11 @@ class SshTlsEngine(private val config: VpnProfileConfig.SshTls, private val sock
                 tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
                 tls.enabledProtocols = tls.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
                 tls.startHandshake(); checkActive()
+                // An explicit pin is an additional check after normal TLS verification.
+                config.certificateSha256?.let { pin ->
+                    verifyFingerprint(pin, tls.session.peerCertificates.first().encoded)
+                }
+                checkActive()
                 return tls
             } catch (e: Exception) {
                 runCatching { transport?.close() }; runCatching { raw.close() }

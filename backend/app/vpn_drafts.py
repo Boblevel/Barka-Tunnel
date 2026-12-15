@@ -1,8 +1,13 @@
 """Admin-only persistent VPN drafts; publishing is one SQLite transaction."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import ipaddress
 import json
+import re
+import socket
+import ssl
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
@@ -15,6 +20,104 @@ from .vpn_profiles import EXPECTED_PROTOCOL, _decode_config, _row_to_public, val
 
 router = APIRouter(prefix="/v1/admin/vpn", dependencies=[Depends(require_admin)])
 KEY = "vpn_profile_drafts"
+
+
+class SshTlsTarget(BaseModel):
+    model_config = {"extra": "forbid"}
+    host: str = Field(min_length=1, max_length=253)
+    sni: str = Field(min_length=1, max_length=253)
+    port: int = Field(strict=True, ge=1, le=65535)
+
+
+def _public_target(value):
+    addr = ipaddress.ip_address(value)
+    if (not addr.is_global or addr.is_multicast or addr.is_reserved or addr.is_loopback
+            or addr.is_link_local or addr.is_unspecified or str(addr) == "168.63.129.16"
+            or (addr.version == 6 and (addr.ipv4_mapped or addr.sixtofour or addr.teredo
+                or addr.is_site_local or addr not in ipaddress.ip_network("2000::/3")))):
+        raise HTTPException(400, "Adresse publique requise pour ce test.")
+    return addr
+
+
+async def _resolve_target(target):
+    host, sni = target.host.strip().lower(), target.sni.strip().lower()
+    def domain(name):
+        if not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}", name):
+            raise HTTPException(400, "Indiquez le domaine complet du certificat TLS.")
+        return name
+
+    async def resolve(name):
+        records = await asyncio.get_running_loop().getaddrinfo(
+            domain(name) + ".", target.port, type=socket.SOCK_STREAM, proto=socket.IPPROTO_TCP)
+        addresses = [_public_target(row[4][0]) for row in records]
+        if not addresses:
+            raise socket.gaierror()
+        return addresses
+
+    domain(sni)
+    if "%" in host:
+        raise HTTPException(400, "Adresse de serveur invalide.")
+    try:
+        addresses = [_public_target(host)]
+    except ValueError:
+        addresses = await resolve(host)
+    if host != sni:
+        valid = set(await resolve(sni))
+        addresses = [ip for ip in addresses if ip in valid]
+        if not addresses:
+            raise HTTPException(400, "Le domaine du certificat ne pointe pas vers ce serveur.")
+    return str(min(addresses, key=lambda ip: ip.version)), sni
+
+
+async def _probe_ssh_tls(target):
+    # Resolve once, then dial a vetted numeric address. Never send SSH credentials.
+    address, sni = await _resolve_target(target)
+    ctx = ssl.create_default_context()
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.hostname_checks_common_name = False
+    reader, writer = await asyncio.open_connection(
+        address, target.port, ssl=ctx, server_hostname=sni, limit=1024,
+        flags=socket.AI_NUMERICHOST, ssl_handshake_timeout=4)
+    try:
+        tls = writer.get_extra_info("ssl_object")
+        result = {"tls_cert_sha256": hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest(),
+                  "expires": tls.getpeercert()["notAfter"], "ssh": False}
+        try:
+            async with asyncio.timeout(3):
+                for _ in range(5):
+                    line = await reader.readline()
+                    if not line:
+                        break
+                    if line.startswith(b"SSH-"):
+                        result["ssh"] = bool(re.fullmatch(rb"SSH-(?:2\.0|1\.99)-[!-~]+(?: [ -~]*)?\r?\n", line)) and len(line) <= 255
+                        break
+        except (TimeoutError, ValueError, OSError):
+            pass
+        return result
+    finally:
+        writer.close()
+
+
+@router.post("/test-ssh-tls")
+async def test_ssh_tls(body: SshTlsTarget, response: Response):
+    from .request_protection import consume_limits
+    consume_limits([("admin-ssh-tls", "global", 10, 60)])
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await asyncio.wait_for(_probe_ssh_tls(body), timeout=10)
+    except socket.gaierror:
+        detail = "Résolution DNS impossible."
+    except ssl.SSLCertVerificationError as exc:
+        detail = {62: "Le certificat ne couvre pas le nom SNI.",
+                  10: "Certificat expiré.", 9: "Certificat pas encore valide."}.get(
+                      exc.verify_code, "Certificat non reconnu ou chaîne incomplète.")
+    except ssl.SSLError:
+        detail = "Négociation TLS impossible. Vérifiez le port TLS."
+    except TimeoutError:
+        detail = "Délai de connexion dépassé."
+    except OSError:
+        detail = "Connexion impossible. Vérifiez le serveur et le port."
+    raise HTTPException(502, detail)
 
 
 class DraftSave(BaseModel):
