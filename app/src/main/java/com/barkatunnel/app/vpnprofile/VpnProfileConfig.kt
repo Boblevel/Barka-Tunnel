@@ -6,7 +6,7 @@ import java.net.URI
 import java.net.URLDecoder
 
 sealed interface VpnProfileConfig {
-    data class SshTls(val host: String, val port: Int, val sni: String, val username: String, val password: String, val udpGwHost: String, val udpGwPort: Int, val certificateSha256: String? = null) : VpnProfileConfig
+    data class SshTls(val host: String, val port: Int, val sni: String, val username: String, val password: String, val udpGwHost: String, val udpGwPort: Int, val certificateSha256: String, val selfSignedPem: String? = null) : VpnProfileConfig
 
     data class SlowDns(
         val host: String,
@@ -82,12 +82,20 @@ object VpnProfileConfigParser {
                     throw BarkaBackendException("Le SSH doit passer directement par le serveur TLS.")
                 if (json.optBoolean("allow_insecure", false) || (json.has("ssl_verify") && json.opt("ssl_verify") != true))
                     throw BarkaBackendException("Le certificat TLS doit être vérifié.")
-                val pin = if (json.has("tls_cert_sha256")) {
-                    val hex = json.optString("tls_cert_sha256").trim()
+                val pins = listOf("tls_cert_sha256", "ssl_cert_sha256").filter { json.has(it) }.map { key ->
+                    val hex = (json.opt(key) as? String ?: throw BarkaBackendException("Empreinte TLS invalide.")).trim()
                         .replaceFirst(Regex("""^sha-?256\s+fingerprint\s*=\s*""", RegexOption.IGNORE_CASE), "")
                     if (!hex.matches(Regex("(?:[A-Fa-f0-9]{64}|(?:[A-Fa-f0-9]{2}:){31}[A-Fa-f0-9]{2})")))
                         throw BarkaBackendException("Empreinte SHA-256 TLS invalide.")
                     hex.replace(":", "").lowercase()
+                }
+                if (pins.isEmpty() || pins.distinct().size != 1)
+                    throw BarkaBackendException("Empreinte TLS absente ou contradictoire. Actualisez les serveurs.")
+                val pin = pins.first()
+                val pem = if (json.has("tls_self_signed_pem")) {
+                    (json.opt("tls_self_signed_pem") as? String)?.trim()?.takeIf {
+                        it.length <= 16384 && Regex("""-----BEGIN CERTIFICATE-----[a-zA-Z0-9+/=\r\n]+-----END CERTIFICATE-----""").matches(it)
+                    } ?: throw BarkaBackendException("Certificat public invalide.")
                 } else null
                 if (!json.has("port")) json.put("port",443)
                 if (!json.has("udpgw_port")) json.put("udpgw_port",7300)
@@ -96,7 +104,7 @@ object VpnProfileConfigParser {
                     json.optString("password").also {
                         if (it.isBlank()) throw BarkaBackendException("Champ VPN manquant : password")
                     },
-                    json.optString("udpgw_host","127.0.0.1").ifBlank { "127.0.0.1" },requiredPort(json,"udpgw_port"), pin)
+                    json.optString("udpgw_host","127.0.0.1").ifBlank { "127.0.0.1" },requiredPort(json,"udpgw_port"), pin, pem)
             }
             VpnProfileProtocol.SLOWDNS -> parseSlowDns(json)
             VpnProfileProtocol.VLESS -> parseVless(json)

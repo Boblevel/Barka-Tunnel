@@ -410,7 +410,7 @@ function addSshTlsCheck(el,box){
  button.type='button';button.className='ssh-tls-check';button.textContent='Tester TLS et SSH';
  result.className='small ssh-tls-result';result.setAttribute('role','status');
  result.style.cssText='white-space:pre-line;overflow-wrap:anywhere;min-width:0;user-select:text';
- const initial='Test sans identifiants SSH. Aucun enregistrement automatique.';
+ const initial='Test sans identifiants SSH. Pour un certificat autosigné, ajoutez son certificat public dans tls_self_signed_pem et son empreinte vérifiée séparément. Ne collez jamais de clé privée.';
  const input=k=>box.querySelector('[data-config-key="'+k+'"]');
  const field=k=>input(k).value.trim();
  const action=(name,text,run)=>{
@@ -438,7 +438,7 @@ function addSshTlsCheck(el,box){
  async function test(useHost){
   if(vpnBusy||pending)return;
   const raw=el.querySelector('.config');
-  try{JSON.parse(raw.value)}catch{result.textContent='Corrigez le JSON avant le test.';return}
+  let cfg;try{cfg=JSON.parse(raw.value)}catch{result.textContent='Corrigez le JSON avant le test.';return}
   const host=field('host'),sni=useHost?host:field('sni'),port=Number(field('port'));
   if(!host||!sni||!Number.isInteger(port)||port<1||port>65535){
    result.textContent='Renseignez le serveur, le port TLS et le domaine du certificat.';offerServerName();return;
@@ -447,7 +447,12 @@ function addSshTlsCheck(el,box){
   const timer=setTimeout(()=>controller.abort(),13000);
   button.disabled=true;result.textContent='Vérification en cours…';
   try{
-   const data=await api('/v1/admin/vpn/test-ssh-tls',{method:'POST',signal:controller.signal,body:JSON.stringify({host,port,sni})});
+   const target={host,port,sni};
+   if(Object.hasOwn(cfg,'tls_self_signed_pem')){
+    target.tls_self_signed_pem=cfg.tls_self_signed_pem;
+    target.tls_cert_sha256=field('tls_cert_sha256');
+   }
+   const data=await api('/v1/admin/vpn/test-ssh-tls',{method:'POST',signal:controller.signal,body:JSON.stringify(target)});
    if(pending!==controller||!button.isConnected)return;
    if(!/^[0-9a-f]{64}$/.test(data.tls_cert_sha256)||typeof data.ssh!=='boolean')throw new Error('Réponse de test invalide.');
    const pin=field('tls_cert_sha256').replace(/^sha-?256\s+fingerprint\s*=\s*/i,'').replaceAll(':','').toLowerCase();
@@ -465,6 +470,7 @@ function addSshTlsCheck(el,box){
       fill('tls_cert_sha256',data.tls_cert_sha256);
     });
    }
+   return data.ssh?data.tls_cert_sha256:null;
   }catch(e){
    if(pending===controller){
     result.textContent=controller.signal.aborted?'Délai du test dépassé.':e.message;
@@ -474,6 +480,15 @@ function addSshTlsCheck(el,box){
    clearTimeout(timer);if(pending===controller){pending=null;button.disabled=vpnBusy}
   }
  }
+ el.checkApproval=async()=>{
+  const candidate=await test(false);
+  if(!candidate||!button.isConnected)return false;
+  const old=field('tls_cert_sha256').replace(/^sha-?256\s+fingerprint\s*=\s*/i,'').replaceAll(':','').toLowerCase();
+  if(old&&old!==candidate)return false;
+  if(!confirm('Vérifiez cette empreinte avec votre VPS avant de l’approuver pour '+field('host')+':'+field('port')+' • '+field('sni')+'\n'+candidate))return false;
+  if(!old)fill('tls_cert_sha256',candidate);
+  return true;
+ };
  button.onclick=()=>test(false);
  box.append(button,result);
  el.resetSshTlsCheck();
@@ -503,7 +518,7 @@ function refreshProtocolFields(el){
 
  const credentials=[['username','Utilisateur SSH'],['password','Mot de passe SSH','password']];
  const gateway=[['udpgw_host','Serveur UDPGW','text','127.0.0.1'],['udpgw_port','Port UDPGW','number',7300]];
- const fields=protocol==='SSH_TLS'?[['host','Serveur TLS (domaine ou IP)','text','',['ssl_host']],['port','Port TLS','number',443,['ssl_port']],['sni','SNI : domaine du certificat TLS','text','',['ssl_sni']],['tls_cert_sha256','SHA-256 facultatif • à actualiser si le certificat change'],...credentials,...gateway]:
+ const fields=protocol==='SSH_TLS'?[['host','Serveur TLS (domaine ou IP)','text','',['ssl_host']],['port','Port TLS','number',443,['ssl_port']],['sni','SNI : domaine du certificat TLS','text','',['ssl_sni']],['tls_cert_sha256','SHA-256 obligatoire • vérifier à chaque renouvellement','text','',['ssl_cert_sha256']],...credentials,...gateway]:
  protocol==='SLOWDNS'?[['host','Adresse du serveur','text','',['server_ip']],['ssh_domain','Domaine SSH','text','',['ssh_host']],['ssh_port','Port SSH','number',22,['port']],...credentials,['dns','Résolveur DNS','text','1.1.1.1',['dns_server','dns_resolver']],['nameserver','Name Server / domaine du tunnel','text','',['name_server','ns','tunnel_domain']],['dns_public_key','Clé publique DNS','text','',['dnstt_public_key','public_key','publicKey']]]:
  protocol==='UDP'?[['host','Adresse du serveur SSH','text','',['server_ip']],['ssh_domain','Domaine SSH (facultatif)','text','',['ssh_host']],['port','Port SSH','number',22,['ssh_port']],...credentials,...gateway]:
  protocol==='VLESS'?[['address','Serveur cible'],['port','Port cible','number',443],['uuid','UUID VLESS','password'],['network','Transport','network','ws'],['security','Sécurité','security','tls'],['path','Chemin WebSocket','text','/'],['sni','SNI TLS'],['host','Host WebSocket — domaine à remplacer'],['ip','IP de connexion (facultatif)','text','',['server_ip']],['encryption','Chiffrement VLESS','encryption','none'],['fingerprint','Empreinte TLS (facultatif)'],['pinned_cert_sha256','Empreinte SHA-256 du certificat (facultatif)'],['verify_cert_name','Nom attendu dans le certificat TLS (distinct du SNI)'],['proxy_host','Adresse du proxy HTTP (facultatif)'],['proxy_port','Port du proxy HTTP','number','']]:[];
@@ -610,6 +625,10 @@ async function saveService(id,name,protocol){
   if(id==='orange_bf_v3'&&el.querySelector('.protocol').value==='VLESS'){
    const override=config.ip||config.server_ip;
    if(override&&override!==readConfigField(config,'address',[],'')&&!confirm('Une IP forcée est prioritaire sur le serveur Orange V3. Conserver cette IP ? Annulez pour la corriger.'))return;
+  }
+  if(el.querySelector('.protocol').value==='SSH_TLS'&&el.querySelector('.enabled').checked){
+   if(!el.checkApproval||!await el.checkApproval())return;
+   config=JSON.parse(el.querySelector('.config').value);
   }
   const priority=Number(el.querySelector('.priority').value||1);
   if(!Number.isInteger(priority)||priority<1||priority>1000){alert('La priorité doit être un entier de 1 à 1000.');return}

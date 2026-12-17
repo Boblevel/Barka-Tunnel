@@ -180,6 +180,9 @@ def upsert_admin_profile(payload: dict) -> dict:
         validate_v3(network_id, protocol, config)
     if protocol == "SSH_TLS" and config:
         validate_tls_config(config)
+        if payload.get("enabled"):
+            from .vpn_drafts import verify_approved_target
+            verify_approved_target(config)
     if protocol == "VLESS" and config:
         validate_vless_proxy(config)
     now = now_ts()
@@ -223,6 +226,26 @@ def upsert_admin_profile(payload: dict) -> dict:
     return next(item for item in list_admin_profiles() if item["network_id"] == network_id)
 
 
+def normalize_tls_pin(config):
+    import re
+    values = []
+    for key in ("tls_cert_sha256", "ssl_cert_sha256"):
+        if key not in config:
+            continue
+        pin = config[key]
+        if not isinstance(pin, str):
+            raise ValueError("Empreinte SHA-256 TLS invalide.")
+        pin = re.sub(r"^sha-?256\s+fingerprint\s*=\s*", "", pin.strip(), flags=re.I)
+        if not re.fullmatch(r"(?:[a-fA-F0-9]{64}|(?:[a-fA-F0-9]{2}:){31}[a-fA-F0-9]{2})", pin.strip()):
+            raise ValueError("Empreinte SHA-256 TLS invalide.")
+        values.append(pin.strip().replace(":", "").lower())
+    if not values:
+        raise ValueError("Empreinte SHA-256 obligatoire. Testez et approuvez le certificat.")
+    if len(set(values)) != 1:
+        raise ValueError("Empreintes TLS contradictoires.")
+    return values[0]
+
+
 def validate_tls_config(config):
     import re
     # Convert exports at save time so older Android clients receive Barka keys.
@@ -238,13 +261,18 @@ def validate_tls_config(config):
         config.pop(key, None)
     if config.get("ssl_verify", True) is not True:
         raise ValueError("Le certificat TLS doit être vérifié.")
-    if "tls_cert_sha256" in config:
-        pin = config["tls_cert_sha256"]
-        if isinstance(pin, str):
-            pin = re.sub(r"^sha-?256\s+fingerprint\s*=\s*", "", pin.strip(), flags=re.I)
-        if not isinstance(pin, str) or not re.fullmatch(r"(?:[a-fA-F0-9]{64}|(?:[a-fA-F0-9]{2}:){31}[a-fA-F0-9]{2})", pin.strip()):
-            raise ValueError("Empreinte SHA-256 TLS invalide.")
-        config["tls_cert_sha256"] = pin.strip().replace(":", "").lower()
+    config["tls_cert_sha256"] = normalize_tls_pin(config)
+    config.pop("ssl_cert_sha256", None)
+    if "tls_self_signed_pem" in config:
+        import hashlib
+        import ssl
+        pem = config["tls_self_signed_pem"]
+        if (not isinstance(pem, str) or len(pem) > 16384 or
+                not re.fullmatch(r"-----BEGIN CERTIFICATE-----[a-zA-Z0-9+/=\r\n]+-----END CERTIFICATE-----", pem.strip())):
+            raise ValueError("Un seul certificat public PEM est requis.")
+        der = ssl.PEM_cert_to_DER_cert(pem.strip())
+        if hashlib.sha256(der).hexdigest() != config["tls_cert_sha256"]:
+            raise ValueError("Le certificat fourni ne correspond pas à l’empreinte approuvée.")
     for key in ('host','sni','username','password'):
         if not isinstance(config.get(key),str) or not config[key].strip():
             raise ValueError('Champ TLS manquant : '+key)

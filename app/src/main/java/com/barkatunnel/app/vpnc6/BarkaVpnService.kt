@@ -45,6 +45,9 @@ class BarkaVpnService : VpnService() {
         now = { SystemClock.elapsedRealtime() }
     )
     private var accessFuture: ScheduledFuture<*>? = null
+    private val grantStore by lazy { com.barkatunnel.app.vpnprofile.VpnProfileSecureStore(this) }
+    private val expiryExecutor = Executors.newSingleThreadScheduledExecutor()
+    private var expiryFuture: ScheduledFuture<*>? = null
     @Volatile private var sessionAccessRevision = 0L
     private val keepAliveExecutor = Executors.newSingleThreadScheduledExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -193,6 +196,7 @@ class BarkaVpnService : VpnService() {
         keepAliveFuture?.cancel(true)
         keepAliveFuture = null
         accessFuture?.cancel(true)
+        expiryExecutor.shutdownNow()
         accessExecutor.shutdownNow()
         keepAliveExecutor.shutdownNow()
         presence.close()
@@ -287,10 +291,10 @@ class BarkaVpnService : VpnService() {
                     val cancelled = !isConnectOperationActive(connectGeneration) ||
                         error is InterruptedException ||
                         Thread.currentThread().isInterrupted
-                    val technicalMessage = sanitizeError(
-                        error.message ?: "Échec interne de la connexion."
-                    )
-                    Log.w(TAG, "Connection attempt $attempt failed: $technicalMessage", error)
+                    val technicalMessage = if (protocol == VpnProfileProtocol.SSH_TLS)
+                        SshTlsEngine.failureSummary(error) ?: "Échec de connexion."
+                    else sanitizeError(error.message ?: "Échec interne de la connexion.")
+                    Log.w(TAG, "Connection attempt $attempt failed: $technicalMessage")
                     AppLogStore.add(
                         this,
                         "Diagnostic VPN • tentative $attempt • $technicalMessage"
@@ -317,10 +321,7 @@ class BarkaVpnService : VpnService() {
                 }
             }
 
-            val finalMessage = sanitizeError(
-                lastFailure?.message ?: "Échec interne de la connexion."
-            )
-            Log.w(TAG, "Connection failed after retries: $finalMessage")
+            Log.w(TAG, "Connection failed after retries")
             if (protocol == VpnProfileProtocol.SSH_TLS) {
                 SshTlsEngine.failureSummary(lastFailure)?.let { AppLogStore.add(this, it) }
             }
@@ -330,13 +331,18 @@ class BarkaVpnService : VpnService() {
             finishServiceIfIdle(connectGeneration)
             completeConnectRequest(
                 requestId,
-                C6VpnResult.Error(getString(R.string.connection_failed_help))
+                C6VpnResult.Error(if (protocol == VpnProfileProtocol.SSH_TLS &&
+                    (SshTlsEngine.pinRejected(lastFailure) || (profileConfig is VpnProfileConfig.SshTls &&
+                        profileConfig.selfSignedPem != null && generateSequence(lastFailure) { it.cause }
+                            .take(12).any { it is javax.net.ssl.SSLHandshakeException })))
+                    SshTlsEngine.PIN_MESSAGE else getString(R.string.connection_failed_help))
             )
             return
         } catch (error: Throwable) {
             if (error !is Exception && error !is LinkageError) throw error
-            val technicalMessage = sanitizeError(error.message ?: "Échec interne de la connexion.")
-            Log.e(TAG, "Connection failure: $technicalMessage", error)
+            val technicalMessage = if (intent.getStringExtra(EXTRA_PROTOCOL) == "SSH_TLS")
+                "Profil SSH/TLS indisponible." else sanitizeError(error.message ?: "Échec interne de la connexion.")
+            Log.e(TAG, "Connection failure: $technicalMessage")
             AppLogStore.add(this, "Diagnostic VPN • préparation de connexion échouée • $technicalMessage")
             AppLogStore.add(this, "Impossible de se connecter.")
             stopTunnel()
@@ -403,8 +409,7 @@ class BarkaVpnService : VpnService() {
         if (!protocolEngine.isRunning()) {
             throw IllegalStateException("Le moteur ${protocol.name} s’est arrêté prématurément.")
         }
-        // The authenticated API request below proves real traffic through this SOCKS tunnel.
-        // A blocked diagnostic IP must not reject a usable VPN.
+        // Only SSH/TLS can reuse an encrypted, time-bounded server authorization.
 
         // Mobile may reach the control API only through the native proxy.
         // Authorize BEFORE establishing TUN or forwarding other applications.
@@ -412,7 +417,17 @@ class BarkaVpnService : VpnService() {
         val api = com.barkatunnel.app.backend.BarkaBackendClient(this)
         val readyMs = SystemClock.elapsedRealtime()
         val access = try {
-            if (firstVless) api.checkStartupAccess(localSocksPort)
+            if (protocol == VpnProfileProtocol.SSH_TLS) {
+                grantStore.sshGrant(api.deviceId) ?: run {
+                    val live = StartupAccessCheck.run(
+                        active = { isConnectOperationActive(connectGeneration) && protocolEngine.isRunning() },
+                        pause = { Thread.sleep(450L) },
+                        check = { api.checkAccess(localSocksPort) }
+                    )
+                    if (!live.allowed) throw IllegalStateException("Accès retiré ou expiré.")
+                    grantStore.sshGrant(api.deviceId) ?: throw IllegalStateException("Autorisation indisponible.")
+                }
+            } else if (firstVless) api.checkStartupAccess(localSocksPort)
             else if (protocol == VpnProfileProtocol.VLESS) api.checkAccess(localSocksPort)
             else StartupAccessCheck.run(
                 active = { isConnectOperationActive(connectGeneration) && protocolEngine.isRunning() },
@@ -531,6 +546,8 @@ class BarkaVpnService : VpnService() {
             runtimeSocksPort = null
             accessFuture?.cancel(true)
             accessFuture = null
+            expiryFuture?.cancel(false)
+            expiryFuture = null
             keepAliveFuture?.cancel(true)
             keepAliveFuture = null
 
@@ -662,6 +679,22 @@ class BarkaVpnService : VpnService() {
         val revision = sessionAccessRevision
         var nextUpdateCheckAt = 0L
         var lastUpdateRevision = ""
+        if (protocol == VpnProfileProtocol.SSH_TLS) {
+            val device = com.barkatunnel.app.backend.BarkaBackendClient(this).deviceId
+            // Independent of the potentially blocked API worker. Never extend time on network errors.
+            expiryFuture?.cancel(false)
+            expiryFuture = expiryExecutor.scheduleWithFixedDelay({
+                if (connected && !stopping && operationGeneration.get() == accessGeneration) {
+                    val grant = runCatching { grantStore.sshGrant(device) }.getOrNull()
+                    if (grant == null || grant.accessRevision != revision) mainHandler.post {
+                        if (connected && !stopping && operationGeneration.get() == accessGeneration) {
+                            onStartCommand(Intent(this, BarkaVpnService::class.java)
+                                .setAction(ACTION_DISCONNECT), 0, latestStartId)
+                        }
+                    }
+                }
+            }, 0L, 1L, TimeUnit.SECONDS)
+        }
         accessFuture = accessExecutor.scheduleWithFixedDelay({
             if (connected && !stopping && operationGeneration.get() == accessGeneration) {
                 val access = runCatching { com.barkatunnel.app.backend.BarkaBackendClient(this).checkAccess(socksPort(protocol)) }.getOrNull()
@@ -701,7 +734,7 @@ class BarkaVpnService : VpnService() {
                     }
                 }
             }
-        }, 0L, 15L, TimeUnit.SECONDS)
+        }, if (protocol == VpnProfileProtocol.SSH_TLS) 15L else 0L, 15L, TimeUnit.SECONDS)
         keepAliveFuture?.cancel(true)
         val port = socksPort(protocol)
         val monitorGeneration = operationGeneration.get()
@@ -854,8 +887,7 @@ class BarkaVpnService : VpnService() {
                 }
                 Log.w(
                     TAG,
-                    "VPN recovery attempt $attempt failed after: $reason",
-                    error
+                    "VPN recovery attempt $attempt failed"
                 )
 
                 val exponent = minOf((attempt - 1).coerceAtLeast(0), 3)
@@ -1053,7 +1085,7 @@ class BarkaVpnService : VpnService() {
                     (SystemClock.elapsedRealtime() - connectedAtElapsedMs).coerceAtLeast(0L)
                 builder
                     .setWhen(System.currentTimeMillis() - connectedDurationMs)
-                    .setShowWhen(true)
+                    .setShowWhen(false)
                     .setUsesChronometer(true)
             } else {
                 builder

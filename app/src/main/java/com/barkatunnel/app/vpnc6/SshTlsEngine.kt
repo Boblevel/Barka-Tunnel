@@ -18,17 +18,42 @@ class SshTlsEngine(private val config: VpnProfileConfig.SshTls, private val sock
     }
     private class PinMismatch : java.security.cert.CertificateException()
     internal companion object {
+        const val PIN_MESSAGE = "Certificat du serveur non reconnu. Veuillez actualiser les serveurs."
+        fun pinRejected(error: Throwable?) = generateSequence(error) { it.cause }.take(12).any { it is PinMismatch }
+
+        // A private trust store is used only for the exact, pre-approved self-signed leaf.
+        fun socketFactoryFor(config: VpnProfileConfig.SshTls): SSLSocketFactory {
+            val pem = config.selfSignedPem ?: return SSLSocketFactory.getDefault() as SSLSocketFactory
+            val leaf = java.security.cert.CertificateFactory.getInstance("X.509")
+                .generateCertificate(pem.byteInputStream()) as java.security.cert.X509Certificate
+            verifyFingerprint(config.certificateSha256, leaf.encoded)
+            leaf.checkValidity()
+            if (leaf.subjectX500Principal != leaf.issuerX500Principal ||
+                leaf.subjectAlternativeNames?.any { it.firstOrNull() == 2 } != true)
+                throw java.security.cert.CertificateException("Certificat autosigné invalide.")
+            leaf.verify(leaf.publicKey)
+            val store = java.security.KeyStore.getInstance(java.security.KeyStore.getDefaultType()).apply {
+                load(null, null)
+                setCertificateEntry("approved-leaf", leaf)
+            }
+            val managers = javax.net.ssl.TrustManagerFactory.getInstance(
+                javax.net.ssl.TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }
+            return javax.net.ssl.SSLContext.getInstance("TLS").apply {
+                init(null, managers.trustManagers, null)
+            }.socketFactory
+        }
+
         fun verifyFingerprint(expected: String, der: ByteArray) {
             val actual = java.security.MessageDigest.getInstance("SHA-256").digest(der)
                 .joinToString("") { "%02x".format(it) }
-            if (expected != actual) throw PinMismatch()
+            if (!java.security.MessageDigest.isEqual(expected.toByteArray(), actual.toByteArray())) throw PinMismatch()
         }
 
         // Do not expose exception messages, endpoints or credentials in the journal.
         fun failureSummary(error: Throwable?): String? {
             val chain = generateSequence(error) { it.cause }.take(12).toList()
             return when {
-                chain.any { it is PinMismatch } -> "TLS • empreinte du certificat différente de celle du profil."
+                chain.any { it is PinMismatch } -> PIN_MESSAGE
                 chain.any { it is java.net.UnknownHostException } -> "SSH/TLS • nom du serveur introuvable."
                 chain.any { it is java.net.ConnectException || it is java.net.NoRouteToHostException } ->
                     "SSH/TLS • connexion au serveur impossible. Vérifiez le port."
@@ -61,17 +86,18 @@ class SshTlsEngine(private val config: VpnProfileConfig.SshTls, private val sock
             try {
                 checkActive(); raw.connect(InetSocketAddress(config.host, config.port), 12000); checkActive()
                 stage = "négociation TLS et validation du certificat SNI"
-                val tls = (SSLSocketFactory.getDefault() as SSLSocketFactory)
+                val tls = socketFactoryFor(config)
                     .createSocket(raw, config.sni, config.port, true) as SSLSocket
                 transport = tls
                 tls.soTimeout = 12000
                 tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
                 tls.enabledProtocols = tls.supportedProtocols.filter { it == "TLSv1.2" || it == "TLSv1.3" }.toTypedArray()
                 tls.startHandshake(); checkActive()
-                // An explicit pin is an additional check after normal TLS verification.
-                config.certificateSha256?.let { pin ->
-                    verifyFingerprint(pin, tls.session.peerCertificates.first().encoded)
-                }
+                val leaf = tls.session.peerCertificates.first() as java.security.cert.X509Certificate
+                verifyFingerprint(config.certificateSha256, leaf.encoded)
+                leaf.checkValidity()
+                if (!javax.net.ssl.HttpsURLConnection.getDefaultHostnameVerifier().verify(config.sni, tls.session))
+                    throw javax.net.ssl.SSLPeerUnverifiedException("Nom TLS invalide.")
                 checkActive()
                 return tls
             } catch (e: Exception) {

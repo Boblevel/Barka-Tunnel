@@ -27,6 +27,8 @@ class SshTlsTarget(BaseModel):
     host: str = Field(min_length=1, max_length=253)
     sni: str = Field(min_length=1, max_length=253)
     port: int = Field(strict=True, ge=1, le=65535)
+    tls_self_signed_pem: str | None = Field(default=None, max_length=16384)
+    tls_cert_sha256: str | None = Field(default=None, max_length=128)
 
 
 def _public_target(value):
@@ -74,7 +76,22 @@ async def _resolve_target(target):
 async def _probe_ssh_tls(target):
     # Resolve once, then dial a vetted numeric address. Never send SSH credentials.
     address, sni = await _resolve_target(target)
-    ctx = ssl.create_default_context()
+    if target.tls_self_signed_pem is not None:
+        # Trust only the public certificate supplied separately by the operator.
+        try:
+            from .vpn_profiles import normalize_tls_pin
+            pem = target.tls_self_signed_pem.strip()
+            expected = normalize_tls_pin({"tls_cert_sha256": target.tls_cert_sha256})
+            if not re.fullmatch(r"-----BEGIN CERTIFICATE-----[a-zA-Z0-9+/=\r\n]+-----END CERTIFICATE-----", pem):
+                raise ValueError()
+            if hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest() != expected:
+                raise ValueError()
+            ctx = ssl.create_default_context(cadata=pem)
+            ctx.verify_flags |= ssl.VERIFY_X509_TRUSTED_FIRST
+        except (ValueError, ssl.SSLError):
+            raise HTTPException(400, "Vérifiez le certificat public et son empreinte sur le VPS.") from None
+    else:
+        ctx = ssl.create_default_context()
     ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     ctx.hostname_checks_common_name = False
     reader, writer = await asyncio.open_connection(
@@ -82,7 +99,12 @@ async def _probe_ssh_tls(target):
         flags=socket.AI_NUMERICHOST, ssl_handshake_timeout=4)
     try:
         tls = writer.get_extra_info("ssl_object")
-        result = {"tls_cert_sha256": hashlib.sha256(tls.getpeercert(binary_form=True)).hexdigest(),
+        cert = tls.getpeercert(binary_form=True)
+        digest = hashlib.sha256(cert).hexdigest()
+        if target.tls_self_signed_pem is not None and (
+                digest != expected or tls.getpeercert()["issuer"] != tls.getpeercert()["subject"]):
+            raise HTTPException(400, "Certificat autosigné différent de celui approuvé.")
+        result = {"tls_cert_sha256": digest,
                   "expires": tls.getpeercert()["notAfter"], "ssh": False}
         try:
             async with asyncio.timeout(3):
@@ -98,6 +120,45 @@ async def _probe_ssh_tls(target):
         return result
     finally:
         writer.close()
+
+
+async def fetch_tls_cert_sha256(host, port=443, sni=None, timeout=8):
+    target = SshTlsTarget(host=host, port=port, sni=sni or host)
+    result = await asyncio.wait_for(_probe_ssh_tls(target), timeout=timeout)
+    return result["tls_cert_sha256"]
+
+
+async def refresh_tls_pin(cfg):
+    # The input is an explicit admin approval. Discovery alone never writes a pin.
+    approved = dict(cfg)
+    validate_tls_config(approved)
+    target = SshTlsTarget(host=approved["host"], port=approved.get("port", 443),
+                          sni=approved["sni"], tls_cert_sha256=approved["tls_cert_sha256"],
+                          tls_self_signed_pem=approved.get("tls_self_signed_pem"))
+    try:
+        result = await asyncio.wait_for(_probe_ssh_tls(target), timeout=8)
+    except (TimeoutError, OSError):
+        raise ValueError("Test TLS impossible. Configuration précédente conservée.") from None
+    if not result["ssh"]:
+        raise ValueError("Service SSH non confirmé. Ancienne configuration conservée.")
+    if result["tls_cert_sha256"] != approved["tls_cert_sha256"]:
+        raise ValueError("Certificat différent. Vérifiez la nouvelle empreinte avant approbation.")
+    approved["tls_cert_sha256"] = result["tls_cert_sha256"]
+    cfg.clear()
+    cfg.update(approved)
+    return cfg
+
+
+def verify_approved_target(config):
+    # Sync FastAPI handlers run in worker threads, outside the DB transaction.
+    from pydantic import ValidationError
+    from .request_protection import consume_limits
+    consume_limits([("admin-ssh-tls", "global", 10, 60)])
+    try:
+        asyncio.run(refresh_tls_pin(config))
+    except ValueError as exc:
+        raise HTTPException(400, "Vérifiez les coordonnées TLS et l’empreinte approuvée."
+                            if isinstance(exc, ValidationError) else str(exc)) from None
 
 
 @router.post("/test-ssh-tls")
@@ -213,6 +274,8 @@ def get_drafts(response: Response):
 def save_draft(body: DraftSave, response: Response):
     response.headers["Cache-Control"] = "no-store"
     payload = _validate(body.profile.model_dump())
+    if payload["enabled"] and payload["protocol"] == "SSH_TLS":
+        verify_approved_target(payload["config"])
     with transaction() as cx:
         rows, drafts, state = _snapshot(cx)
         _check_revision(state["revision"], body.revision)

@@ -73,6 +73,26 @@ with sync_playwright() as pw:
   assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
   pin.fill('')
   assert page.evaluate("vpnDirty.size")==0
+  # The save preflight must not trust an unconfirmed candidate or overwrite a stale pin.
+  if width==393:
+   drafts=[]
+   def post_draft(route):
+    drafts.append(route.request.post_data_json)
+    route.fulfill(json=dict(revision='fixture-2',pending_count=1))
+   page.route('https://panel.test/v1/admin/vpn/drafts',post_draft)
+   save='el=>saveService(el.dataset.id,"Orange BF","SSH_TLS")'
+   service.locator('[data-config-key=port]').fill('8443')
+   page.once('dialog',lambda dialog:dialog.dismiss())
+   service.evaluate(save)
+   assert not drafts and not pin.input_value()
+   pin.fill('b'*64)
+   service.evaluate(save)
+   assert not drafts and pin.input_value()=='b'*64
+   pin.fill('')
+   page.once('dialog',lambda dialog:dialog.accept())
+   service.evaluate(save)
+   assert len(drafts)==1 and drafts[0]['profile']['config']['tls_cert_sha256']=='a'*64
+   assert requests[-1]==dict(host='test.invalid',port=8443,sni='test.invalid')
   page.locator('#services .service:visible .priority').fill('7')
   page.locator('#serviceBack').click()
   page.locator('#serviceIndex button').first.click()

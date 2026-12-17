@@ -76,6 +76,7 @@ class SshSocksProxy(
                 Thread.currentThread().interrupt()
                 throw error
             }
+            if (socketFactory != null) throw IllegalStateException("Échec SSH sous TLS.", error)
             throw IllegalStateException(
                 "SSH diagnostic • étape=$stage • hôte=$sshHost • portSSH=$sshPort • portSOCKS=$localPort • " +
                     "${error.javaClass.simpleName}:${error.message.orEmpty()}",

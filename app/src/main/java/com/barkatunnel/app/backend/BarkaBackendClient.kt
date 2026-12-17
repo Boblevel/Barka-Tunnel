@@ -39,16 +39,31 @@ class BarkaBackendClient(context: Context) {
         )
     }
 
-    fun checkAccess(socksPort: Int? = BarkaVpnService.connectedSocksPort()): BackendAccessState =
-        checkedAccess(post(
+    fun checkAccess(socksPort: Int? = BarkaVpnService.connectedSocksPort()): BackendAccessState {
+        val start = android.os.SystemClock.elapsedRealtime()
+        val state = checkedAccess(post(
             path = "/v1/access/check",
             payload = JSONObject().put("device_id", deviceId),
             socksPort = socksPort
         ))
+        rememberAccess(state, start)
+        return state
+    }
 
-    internal fun checkStartupAccess(port: Int): BackendAccessState =
-        checkedAccess(TunnelControlTransport.request(BASE_URL + "/v1/access/check",
+    private fun rememberAccess(state: BackendAccessState, start: Long) {
+        runCatching {
+            com.barkatunnel.app.vpnprofile.VpnProfileSecureStore(appContext).recordGrant(deviceId, state, start)
+        }
+    }
+
+    internal fun checkStartupAccess(port: Int): BackendAccessState {
+        val start = android.os.SystemClock.elapsedRealtime()
+        val state = checkedAccess(TunnelControlTransport.request(BASE_URL + "/v1/access/check",
             JSONObject().put("device_id", deviceId), port, startup = true))
+        // A server revocation must also invalidate any previous SSH/TLS grant.
+        if (!state.allowed) rememberAccess(state, start)
+        return state
+    }
 
     private fun checkedAccess(body: JSONObject): BackendAccessState {
         if (body.opt("allowed") !is Boolean) {
@@ -58,13 +73,14 @@ class BarkaBackendClient(context: Context) {
     }
 
     fun startTrial(): BackendTrialState {
+        val start = android.os.SystemClock.elapsedRealtime()
         val body = post(
             path = "/v1/trial/start",
             payload = JSONObject().put("device_id", deviceId),
             socksPort = BarkaVpnService.connectedSocksPort()
         )
         return BackendTrialState(
-            access = parseAccess(body),
+            access = parseAccess(body).also { rememberAccess(it, start) },
             startedNow = body.optBoolean("started_now", false),
             message = cleanMessage(body.optString("message", "Essai gratuit vérifié."))
         )
@@ -240,6 +256,7 @@ class BarkaBackendClient(context: Context) {
     }
 
     fun redeemActivationCode(code: String): BackendActivationResult {
+        val start = android.os.SystemClock.elapsedRealtime()
         val body = post(
             path = "/v1/activation/redeem",
             payload = JSONObject()
@@ -257,6 +274,7 @@ class BarkaBackendClient(context: Context) {
             access = activationAccess
         )
         if (result.success && result.access.allowed && result.access.remainingSeconds > 0L) {
+            rememberAccess(result.access, start)
             com.barkatunnel.app.ui.home.HomeAccessSnapshotStore.saveActivation(appContext,
                 com.barkatunnel.app.ui.home.HomeAccessState(true, result.access.remainingSeconds, "Accès actif"))
         }

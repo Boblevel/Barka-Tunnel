@@ -82,9 +82,12 @@ def test_chunk_upload_resume_immutable_limit(env):
         assert c.get(root,headers={'X-Admin-Token':'wrong'}).status_code==401
 
 
-def test_tls_reassignment_and_internal_update(env):
+def test_tls_reassignment_and_internal_update(env,monkeypatch):
+    from app import vpn_drafts
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(vpn_drafts,"_probe_ssh_tls",AsyncMock(return_value={"ssh": True,"tls_cert_sha256":"ac"*32}))
     _,svc,_,_,_,main,_=env;device='tls-profile-device';svc.start_trial(device)
-    config={'host':'ssh.example.org','port':443,'sni':'ssh.example.org','username':'test','password':'test','udpgw_port':7300}
+    config={'host':'ssh.example.org','port':443,'sni':'ssh.example.org','username':'test','password':'test','udpgw_port':7300,'tls_cert_sha256':'ac'*32}
     with client_for(main) as c:
         state=c.get('/v1/admin/vpn/drafts').json();profile=next(p for p in state['profiles'] if p['network_id']=='orange_bf')
         profile.update(protocol='SSH_TLS',enabled=True,config=config)

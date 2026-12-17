@@ -24,7 +24,7 @@ def test_only_admin_checks_without_credentials_or_profile_writes(env, monkeypatc
         probe.assert_not_awaited()
         reply = client.post(route, json=target)
         assert reply.headers["cache-control"] == "no-store" and reply.json() == probe.return_value
-        assert probe.await_args.args[0].model_dump() == target
+        assert probe.await_args.args[0].model_dump(exclude_none=True) == target
         for error in (TimeoutError("secret"), socket.gaierror("secret"), ssl.SSLError("secret")):
             probe.side_effect = error
             reply = client.post(route, json=target)
@@ -32,7 +32,9 @@ def test_only_admin_checks_without_credentials_or_profile_writes(env, monkeypatc
         assert client.get("/v1/admin/vpn/drafts").json() == before
 
 
-def test_vps_export_normalized_and_published_only_on_request(env):
+def test_vps_export_normalized_and_published_only_on_request(env,monkeypatch):
+    from app import vpn_drafts as api
+    monkeypatch.setattr(api, "_probe_ssh_tls", AsyncMock(return_value={"ssh":True,"tls_cert_sha256":"ab"*32}))
     device = "test-new-ssh-tls"
     env[1].start_trial(device)
     config = dict(ssl_host="ssh.example.org",ssl_sni="ssh.example.org",ssl_port=8443,
@@ -99,9 +101,30 @@ def test_real_local_tls_and_banner(tmp_path,monkeypatch):
             target=api.SshTlsTarget(host="ssh.example.org",sni="ssh.example.org",port=server.sockets[0].getsockname()[1])
             with pytest.raises(ssl.SSLCertVerificationError):
                 await api._probe_ssh_tls(target)
+            cfg=dict(host=target.host,port=target.port,sni=target.sni,username="demo",password="demo",
+                     tls_self_signed_pem=cert.read_text(),ssl_cert_sha256=digest.upper())
+            await api.refresh_tls_pin(cfg)
+            assert cfg["tls_cert_sha256"]==digest and "ssl_cert_sha256" not in cfg
+            with pytest.raises(ValueError):
+                await api.refresh_tls_pin(dict(cfg,tls_cert_sha256="ab"*32))
             monkeypatch.setenv("SSL_CERT_FILE",str(cert))
+            assert await api.fetch_tls_cert_sha256(target.host,target.port)==digest
             result=await api._probe_ssh_tls(target)
             assert result["ssh"] and result["tls_cert_sha256"]==digest
+            # Rotate the leaf while keeping the same private key, name and port.
+            # A public-key hash would miss this change.
+            old = cfg.copy()
+            subprocess.run(["openssl","req","-x509","-key",str(key),"-days","2",
+                            "-subj","/CN=ssh.example.org","-addext","subjectAltName=DNS:ssh.example.org",
+                            "-out",str(cert)],check=True,capture_output=True)
+            context.load_cert_chain(cert,key)
+            renewed = await api.fetch_tls_cert_sha256(target.host,target.port)
+            assert renewed != digest
+            with pytest.raises(ValueError):
+                await api.refresh_tls_pin(cfg)
+            assert cfg == old
+            cfg.update(tls_self_signed_pem=cert.read_text(),tls_cert_sha256=renewed)
+            assert (await api.refresh_tls_pin(cfg))["tls_cert_sha256"] == renewed
             banner=b"HTTP/1.1 200 OK\r\n"
             assert not (await api._probe_ssh_tls(target))["ssh"]
             target.sni="other.example.org"
@@ -142,3 +165,25 @@ def test_accept_openssl_fingerprint_without_trusting_test_metadata(env):
     for bad in ("sha256 Fingerprint=", "sha256 Fingerprint="+"XX"*32, "md5 Fingerprint="+"ee"*32):
         with pytest.raises(ValueError):
             validate_tls_config({**config, "tls_cert_sha256":bad})
+
+
+def test_required_fingerprint_and_rotation(env, monkeypatch):
+    from app import vpn_drafts as api
+    from app.vpn_profiles import validate_tls_config
+    base = dict(host="vpn.example.org", port=443, sni="vpn.example.org", username="u", password="p")
+    pin = "de"*32
+    for extra in ({}, {"tls_cert_sha256":None}, {"ssl_cert_sha256":"abc"},
+                  {"tls_cert_sha256":pin, "ssl_cert_sha256":"ab"*32},
+                  {"tls_cert_sha256":pin, "ssl_cert_sha256":""}):
+        with pytest.raises(ValueError):
+            validate_tls_config({**base, **extra})
+    ok = dict(base, tls_cert_sha256=pin, ssl_cert_sha256="DE:"*31+"DE")
+    validate_tls_config(ok)
+    assert ok == dict(base,tls_cert_sha256=pin)
+    before = ok.copy()
+    for response in ({"ssh":True,"tls_cert_sha256":"aa"*32}, {"ssh":False,"tls_cert_sha256":pin}, TimeoutError()):
+        probe = AsyncMock(side_effect=[response])
+        monkeypatch.setattr(api,"_probe_ssh_tls",probe)
+        with pytest.raises(ValueError):
+            asyncio.run(api.refresh_tls_pin(ok))
+        assert before == ok

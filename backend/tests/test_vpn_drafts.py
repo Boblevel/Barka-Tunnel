@@ -146,7 +146,11 @@ def test_selected_publish_keeps_other_draft_and_increments_only_selected(env):
         assert published['applied_count']==1 and published['pending_count']==0
 
 
-def test_tls_template_can_be_saved_disabled_but_not_activated_incomplete(env):
+def test_tls_template_can_be_saved_disabled_but_not_activated_incomplete(env,monkeypatch):
+    from app import vpn_drafts
+    from unittest.mock import AsyncMock
+    probe = AsyncMock(return_value={"ssh":True,"tls_cert_sha256":"ac"*32})
+    monkeypatch.setattr(vpn_drafts, "_probe_ssh_tls", probe)
     db, _, _, _, _, main, _ = env
     with client_for(main) as c:
         state = c.get(ROOT+'/drafts').json()
@@ -159,6 +163,10 @@ def test_tls_template_can_be_saved_disabled_but_not_activated_incomplete(env):
         incomplete=next(p for p in state['profiles'] if p['network_id']=='moov_tiktok')
         assert c.put(ROOT+'/drafts',json={'revision':state['revision'],'profile':{**incomplete,'enabled':True}}).status_code==400
         config={**incomplete['config'],'host':'vpn.example.com','sni':'vpn.example.com','password':'test-only'}
+        payload={**incomplete,'enabled':True,'config':config}
+        assert c.put(ROOT+'/drafts',json={'revision':state['revision'],'profile':payload}).status_code==400
+        probe.assert_not_awaited()
+        config['tls_cert_sha256']='ac'*32
         state=save(c,state,'moov_tiktok',config=config,enabled=True)
         assert c.post(ROOT+'/apply',json={'revision':state['revision'],'network_ids':['moov_tiktok']}).status_code==200
         db.init_db()
