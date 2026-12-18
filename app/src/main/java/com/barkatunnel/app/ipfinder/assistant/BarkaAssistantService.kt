@@ -228,12 +228,19 @@ class BarkaAssistantService : VoiceInteractionService() {
             canIssueCommands() && isSelected(context) && activeService?.cycleInProgress == false
 
         // A selected assistant may have a session but no live service reference after an update.
+        private fun selectedComponent(context: Context): Boolean {
+            val expected = ComponentName(context, BarkaAssistantService::class.java)
+            return runCatching { VoiceInteractionService.isActiveService(context, expected) }.getOrDefault(false) ||
+                runCatching {
+                    Settings.Secure.getString(context.contentResolver, VOICE_INTERACTION_SERVICE_SETTING)
+                        ?.substringBefore(':')?.let { ComponentName.unflattenFromString(it) } == expected
+                }.getOrDefault(false)
+        }
         internal fun requestForegroundSession(context: Context): Boolean {
             if (activeService?.cycleInProgress == true || runningForeground != 0L || pendingForeground != 0L ||
                 !com.barkatunnel.app.ipfinder.IpSearchService.active ||
                 Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0 ||
-                !runCatching { VoiceInteractionService.isActiveService(context,
-                    ComponentName(context, BarkaAssistantService::class.java)) }.getOrDefault(false)) return false
+                !selectedComponent(context)) return false
             val token = -(++sequence)
             pendingForeground = token
             val accepted = com.barkatunnel.app.ipfinder.IpFinderActivity.openSearchSession(Bundle().apply {
@@ -272,24 +279,7 @@ class BarkaAssistantService : VoiceInteractionService() {
         private var activeService: BarkaAssistantService? = null
 
         fun isSelected(context: Context): Boolean {
-            val serviceComponent = ComponentName(
-                context,
-                BarkaAssistantService::class.java
-            )
-            val activeServiceSelected = runCatching {
-                VoiceInteractionService.isActiveService(context, serviceComponent)
-            }.getOrDefault(false)
-            if (activeServiceSelected) return true
-
-            val secureServiceSelected = runCatching {
-                Settings.Secure.getString(
-                    context.contentResolver,
-                    VOICE_INTERACTION_SERVICE_SETTING
-                )
-                    ?.substringBefore(':')
-                    ?.let { ComponentName.unflattenFromString(it) } == serviceComponent
-            }.getOrDefault(false)
-            if (secureServiceSelected) return true
+            if (selectedComponent(context)) return true
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val roleSelected = runCatching {

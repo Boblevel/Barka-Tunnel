@@ -7,10 +7,9 @@ import androidx.core.app.NotificationCompat
 import com.barkatunnel.app.R
 import com.barkatunnel.app.vpnc6.BarkaVpnService
 import java.net.InetAddress
-import java.security.SecureRandom
 
 class VpnShareService : Service() {
-    data class State(val address: String, val port: Int, val password: String)
+    data class State(val address: String, val port: Int)
     private var proxy: VpnShareProxy? = null
     private val handler = Handler(Looper.getMainLooper())
     private var socksPort: Int? = null
@@ -42,10 +41,8 @@ class VpnShareService : Service() {
             epoch = BarkaVpnService.connectionSnapshot().connectedAtElapsedMs
             check(vpnAlive())
             val address = InetAddress.getByName(requireNotNull(intent.getStringExtra("address")))
-            val password = newPassword()
-            val auth = android.util.Base64.encodeToString("$USERNAME:$password".toByteArray(), android.util.Base64.NO_WRAP)
-            proxy = VpnShareProxy(address, socksPort!!, "Basic $auth", ::vpnAlive).also { it.start() }
-            state = State(address.hostAddress!!, proxy!!.port, password)
+            proxy = VpnShareProxy(address, socksPort!!, ::vpnAlive).also { it.start() }
+            state = State(address.hostAddress!!, proxy!!.port)
             handler.post(monitor)
         } catch (_: Exception) { error = R.string.tools_share_failed; stopSelf() }
         return START_NOT_STICKY
@@ -57,12 +54,6 @@ class VpnShareService : Service() {
         super.onDestroy()
     }
     companion object {
-        const val USERNAME = "Barka"
-        internal fun newPassword(): String {
-            val alphabet = "0123456789"
-            val random = SecureRandom()
-            return CharArray(8) { alphabet[random.nextInt(alphabet.length)] }.concatToString()
-        }
         private const val CHANNEL = "barka_vpn_share"
         const val STOP = "com.barkatunnel.app.STOP_SHARE"
         @Volatile var state: State? = null; private set

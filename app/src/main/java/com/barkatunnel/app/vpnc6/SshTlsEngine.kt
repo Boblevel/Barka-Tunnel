@@ -84,7 +84,16 @@ class SshTlsEngine(private val config: VpnProfileConfig.SshTls, private val sock
             val raw = Socket().apply { tcpNoDelay = true }; transport = raw
             var stage = "connexion TCP au serveur SSH TLS"
             try {
-                checkActive(); raw.connect(InetSocketAddress(config.host, config.port), 12000); checkActive()
+                checkActive()
+                val candidates = java.net.InetAddress.getAllByName(config.host)
+                val endpoint = if (candidates.size == 1 || config.host.equals(config.sni, true)) {
+                    candidates.firstOrNull { it is java.net.Inet4Address } ?: candidates.first()
+                } else {
+                    val aliases = java.net.InetAddress.getAllByName(config.sni).toSet()
+                    candidates.filter { it in aliases }.minByOrNull { it.address.size }
+                        ?: throw java.net.UnknownHostException()
+                }
+                checkActive(); raw.connect(InetSocketAddress(endpoint, config.port), 12000); checkActive()
                 stage = "négociation TLS et validation du certificat SNI"
                 val tls = socketFactoryFor(config)
                     .createSocket(raw, config.sni, config.port, true) as SSLSocket

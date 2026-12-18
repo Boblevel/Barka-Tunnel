@@ -262,7 +262,7 @@ class JournalUiBinder(
         private val LOG_LINE = Regex("^\\[([^]]+)]\\s*(.*)$")
         private val PING_VALUE = Regex("Ping\\s*:\\s*(\\d+)\\s*ms", RegexOption.IGNORE_CASE)
         private val NETWORK_NAME = Regex(
-            "MOOV-AFRICA BF|ORANGE BF|TELECEL BF",
+            "MOOV-AFRICA BF|ORANGE BF|TELECEL BF|UDP MONDIAL",
             RegexOption.IGNORE_CASE
         )
     }

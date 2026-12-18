@@ -51,7 +51,7 @@ class Lot14UiTest {
             assertEquals(expected,context.getString(R.string.settings_title))
             assertEquals(if(rtl) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR,context.resources.configuration.layoutDirection)
             assertFalse(context.getString(R.string.guide_9_text).startsWith("Préparer"))
-            assertTrue(context.getString(R.string.tools_share_credentials,"barka","test").contains("barka"))
+            assertTrue(context.getString(R.string.guide_9_text).contains("8080"))
         }
     }
 }

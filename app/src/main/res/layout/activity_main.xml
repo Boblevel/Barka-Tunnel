@@ -12,8 +12,8 @@
         android:layout_height="@dimen/home_header_height"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="@dimen/home_horizontal_padding"
-        android:paddingEnd="@dimen/home_horizontal_padding">
+        android:paddingStart="10dp"
+        android:paddingEnd="8dp">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -37,6 +37,7 @@
                 android:maxLines="1"
                 android:text="@string/app_name"
                 android:textColor="@color/barka_text"
+                android:fontFamily="sans-serif-condensed"
                 android:textSize="@dimen/home_brand_text_size"
                 android:textStyle="bold"
                 app:autoSizeMaxTextSize="@dimen/home_brand_text_size"
@@ -48,7 +49,7 @@
         <LinearLayout
             android:id="@+id/buttonFreeTrial"
             android:visibility="gone"
-            android:layout_width="@dimen/home_header_action_width"
+            android:layout_width="48dp"
             android:layout_height="@dimen/home_header_action_height"
             android:clickable="true"
             android:focusable="true"
@@ -65,7 +66,7 @@
 
         <LinearLayout
             android:id="@+id/buttonRefresh"
-            android:layout_width="@dimen/home_header_action_width"
+            android:layout_width="48dp"
             android:layout_height="@dimen/home_header_action_height"
             android:clickable="true"
             android:focusable="true"

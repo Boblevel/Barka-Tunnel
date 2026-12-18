@@ -1,5 +1,5 @@
 <resources>
-    <string name="share_start_instructions">Antes de empezar\n\n1. Conecta Barka Tunnel al VPN y espera el estado «Conectado».\n2. Activa el punto de acceso móvil del teléfono.\n3. Vuelve a esta pantalla y pulsa «Iniciar».</string>
+    <string name="share_start_instructions">Conecta la VPN y activa un punto de acceso privado. Conecta el PC, elige la dirección local del teléfono e inicia el uso compartido.\n\nConfigura el proxy HTTP manual del PC con la dirección indicada y el puerto 8080, sin credenciales. Todos los equipos de la misma subred podrán acceder. Al terminar, detén el servicio y desactiva el proxy.</string>
     <string name="share_address_unavailable">Dirección del punto de acceso no disponible. Comprueba que el punto de acceso móvil esté activado y vuelve a intentarlo.</string>
     <string name="ip_alert_notifications_disabled">IP Finder • Vibración no solicitada: las notificaciones de Barka Tunnel están desactivadas en Android.</string>
     <string name="ip_alert_dnd">IP Finder • Vibración directa no solicitada: el filtro No molestar está activo o su estado es desconocido.</string>

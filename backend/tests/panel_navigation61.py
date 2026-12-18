@@ -16,6 +16,14 @@ with sync_playwright() as pw:
   page.goto('https://panel.test/admin')
   page.evaluate("document.getElementById('app').classList.remove('hidden');document.getElementById('loginCard').classList.add('hidden')")
   assert page.locator('.page[data-page=dashboard] .quick > .category-icon').count()==4
+  page.route('https://panel.test/v1/season',lambda r:r.fulfill(json={'theme':'off'}))
+  page.route('https://panel.test/v1/admin/season',lambda r:r.fulfill(json=r.request.post_data_json))
+  page.locator('#seasonButton').click(timeout=3000)
+  page.locator('#seasonChoice').select_option('christmas',timeout=3000)
+  page.locator('#seasonSave').click()
+  page.get_by_text('Décor enregistré.',exact=True).wait_for(timeout=3000)
+  assert page.locator('#seasonDialog').bounding_box()['width']<=width
+  page.locator('#seasonDialog button.ghost').click()
   page.evaluate('data=>{renderServices(data);showPage("vpn")}',dict(profiles=profiles,revision='fixture-1',pending_count=0))
   assert page.locator('#serviceIndex button').count()==2
   assert page.locator('#services .service:visible').count()==0

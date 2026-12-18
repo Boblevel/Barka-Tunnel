@@ -58,4 +58,12 @@ def settle_reseller_pauses(cx, reseller_id, now):
 
 def subscription_expiry(cx, device_id, stored_expiry, now):
     start = _blocked_from(cx,device_id,now)
-    return now if start is not None and start <= now else stored_expiry
+    # Never report the paused tail as immediately spendable time.
+    if start is None or not stored_expiry:
+        return stored_expiry
+    if start > now:
+        # Before a first suspension the existing API reports all scheduled credit.
+        accounted = cx.execute("SELECT pause_accounted_until FROM devices WHERE device_id=?", (device_id,)).fetchone()
+        if not accounted or not accounted[0]:
+            return stored_expiry
+    return min(stored_expiry, max(now, start))

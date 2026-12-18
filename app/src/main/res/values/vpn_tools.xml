@@ -1,7 +1,7 @@
 <resources>
     <string name="vpn_share_title">Partage VPN vers PC</string>
     <string name="vpn_speed_title">Tester la vitesse du VPN</string>
-    <string name="vpn_share_help">1. Connectez le VPN et votre ordinateur au même réseau Wi-Fi, ou activez le partage Wi-Fi/USB du téléphone.\n2. Choisissez l’adresse locale et démarrez le partage.\n3. Sur le PC, configurez le proxy HTTP et HTTPS avec l’adresse, le port et les identifiants affichés.\nSeules les applications configurées pour ce proxy utilisent le VPN (TCP, sans UDP). Utilisez un réseau de confiance. Le partage continue écran fermé ; arrêtez-le ici ou dans la notification. Une coupure du VPN arrête le partage.</string>
+    <string name="vpn_share_help">Connectez le VPN puis activez un point d’accès privé. Reliez le PC et choisissez l’adresse locale du téléphone. Démarrez le partage.\n\nDans les paramètres du PC, activez le proxy HTTP manuel. Entrez l’adresse affichée et le port 8080, sans identifiants. Tous les appareils du même réseau local peuvent utiliser le partage. Arrêtez-le après usage et désactivez le proxy du PC.</string>
     <string name="vpn_speed_help">Testez votre connexion Wi-Fi, données mobiles ou VPN. Le test utilise environ 3 Mo de données.</string>
     <string name="tools_ready">Prêt</string>
     <string name="tools_start">Démarrer</string>
@@ -9,7 +9,6 @@
     <string name="tools_stopped">Arrêté</string>
     <string name="tools_vpn_required">Connectez d’abord le VPN. Aucun accès direct hors du tunnel.</string>
     <string name="tools_no_lan">Activez le Wi-Fi ou le partage USB puis réessayez.</string>
-    <string name="tools_share_credentials">Partage actif\nUtilisateur : %1$s\nMot de passe : %2$s</string>
     <string name="tools_share_failed">Impossible de démarrer le partage sur cette adresse.</string>
     <string name="tools_speed_failed">Test interrompu ou serveur inaccessible via le VPN. Réessayez.</string>
     <string name="tools_latency">Mesure de la latence HTTPS</string>

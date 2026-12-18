@@ -35,16 +35,6 @@
                     <TextView android:id="@+id/sharePort" android:layout_width="match_parent" android:layout_height="wrap_content"
                         android:textColor="?attr/barkaAccent" android:textSize="22sp" android:textStyle="bold"
                         android:textDirection="ltr" android:gravity="start" android:textIsSelectable="true" />
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:text="@string/share_username" android:textColor="@color/barka_text_secondary" android:textSize="14sp" android:layout_marginTop="16dp" />
-                    <TextView android:id="@+id/shareUsername" android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:textColor="?attr/barkaAccent" android:textSize="20sp" android:textStyle="bold"
-                        android:textDirection="ltr" android:gravity="start" android:textIsSelectable="true" />
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:text="@string/share_password" android:textColor="@color/barka_text_secondary" android:textSize="14sp" android:layout_marginTop="16dp" />
-                    <TextView android:id="@+id/sharePassword" android:layout_width="match_parent" android:layout_height="wrap_content"
-                        android:textColor="?attr/barkaAccent" android:textSize="16sp" android:textStyle="bold"
-                        android:textDirection="ltr" android:gravity="start" android:textIsSelectable="true" />
                 </LinearLayout>
                 <TextView android:id="@+id/toolStatus" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:text="@string/tools_ready" android:textColor="@color/barka_text" android:textSize="16sp"

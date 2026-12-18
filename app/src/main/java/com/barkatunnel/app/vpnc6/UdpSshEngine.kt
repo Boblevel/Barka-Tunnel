@@ -20,7 +20,7 @@ class UdpSshEngine(
         ).distinct()
         AppLogStore.add(
             context,
-            "Diagnostic TELECEL • config SSH/UDP • hôtes=${hosts.joinToString("/")} • " +
+            "Diagnostic UDP MONDIAL • config SSH/UDP • hôtes=${hosts.joinToString("/")} • " +
                 "portSSH=${config.port} • UDPGW=${config.udpGwHost}:${config.udpGwPort} • " +
                 "SOCKS=127.0.0.1:$socksPort."
         )
@@ -28,7 +28,7 @@ class UdpSshEngine(
 
         for (host in hosts) {
             if (isCancelled()) throw InterruptedException("Connexion annulée.")
-            AppLogStore.add(context, "Diagnostic TELECEL • essai SSH • $host:${config.port}.")
+            AppLogStore.add(context, "Diagnostic UDP MONDIAL • essai SSH • $host:${config.port}.")
             val candidate = SshSocksProxy(
                 sshHost = host,
                 sshPort = config.port,
@@ -42,13 +42,13 @@ class UdpSshEngine(
                 candidate.start()
                 AppLogStore.add(
                     context,
-                    "Diagnostic TELECEL • session SSH établie • SOCKS attendu 127.0.0.1:$socksPort."
+                    "Diagnostic UDP MONDIAL • session SSH établie • SOCKS attendu 127.0.0.1:$socksPort."
                 )
                 if (!PortWaiter.waitUntilOpen("127.0.0.1", socksPort, 8_000) { !isCancelled() }) {
                     if (isCancelled()) throw InterruptedException("Connexion annulée.")
                     throw IllegalStateException("SSH UDP n’a pas ouvert son proxy local.")
                 }
-                AppLogStore.add(context, "Diagnostic TELECEL • SOCKS SSH ouvert • 127.0.0.1:$socksPort.")
+                AppLogStore.add(context, "Diagnostic UDP MONDIAL • SOCKS SSH ouvert • 127.0.0.1:$socksPort.")
                 sshProxy = candidate
                 return
             } catch (error: Exception) {
@@ -59,7 +59,7 @@ class UdpSshEngine(
                 lastFailure = error
                 AppLogStore.add(
                     context,
-                    "Diagnostic TELECEL • SSH échec • ${error.javaClass.simpleName}:${error.message.orEmpty().take(180)}"
+                    "Diagnostic UDP MONDIAL • SSH échec • ${error.javaClass.simpleName}:${error.message.orEmpty().take(180)}"
                 )
                 candidate.stop()
             }

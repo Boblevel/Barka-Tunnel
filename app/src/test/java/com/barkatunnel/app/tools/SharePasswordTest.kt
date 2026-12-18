@@ -4,10 +4,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SharePasswordTest {
-    @Test fun passwordsAreShortReadableAndRegenerated() {
-        val passwords = (1..1000).map { VpnShareService.newPassword() }
-        assertTrue(passwords.all { it.matches(Regex("[0-9]{8}")) })
-        assertTrue(passwords.toSet().size > 990)
-        assertEquals("Barka", VpnShareService.USERNAME)
+    @Test fun sharingIsLimitedToLocalSubnet() {
+        fun allowed(peer: String) = VpnShareProxy.localPeer(java.net.InetAddress.getByName("192.168.43.1"),
+            java.net.InetAddress.getByName(peer), 24)
+        assertTrue(allowed("192.168.43.60"))
+        assertFalse(allowed("192.168.44.60"))
+        assertFalse(allowed("8.8.8.8"))
     }
 }

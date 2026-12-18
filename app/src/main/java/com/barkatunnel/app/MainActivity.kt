@@ -669,6 +669,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        mainHandler.removeCallbacks(seasonPoll)
         mainHandler.removeCallbacks(retryAccess)
         homePageResumed = false
         if (::timerController.isInitialized) timerController.stop()
@@ -679,9 +680,56 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    private var decoration: android.graphics.drawable.Drawable? = null
+    private var displayedSeason = ""
+    private var seasonLoading = false
+    private fun showSeason(theme: String) {
+        if (!::powerButton.isInitialized || displayedSeason == theme) return
+        displayedSeason = theme
+        decoration?.let { powerButton.overlay.remove(it) }
+        decoration = null
+        val icon = when (theme) {
+            "christmas" -> R.drawable.season_christmas
+            "ramadan" -> R.drawable.season_ramadan
+            "tabaski" -> R.drawable.season_tabaski
+            else -> return
+        }
+        val badge = androidx.appcompat.content.res.AppCompatResources.getDrawable(this, icon)?.mutate() ?: return
+        decoration = badge
+        powerButton.post {
+            if (decoration === badge && !isDestroyed) {
+                val w = powerButton.width
+                badge.setBounds(w/2, 0, w, w*2/5)
+                powerButton.overlay.add(badge)
+            }
+        }
+    }
+    private val seasonPoll = object : Runnable {
+        override fun run() {
+            if (!homePageResumed || isDestroyed || isFinishing) return
+            mainHandler.postDelayed(this, 120_000L)
+            if (seasonLoading) return
+            seasonLoading = true
+            val prefs = getSharedPreferences("home_art", MODE_PRIVATE)
+            showSeason(prefs.getString("theme", "off") ?: "off")
+            Thread {
+                val value = runCatching { com.barkatunnel.app.backend.BarkaBackendClient(applicationContext).seasonalTheme() }.getOrNull()
+                runOnUiThread {
+                    seasonLoading = false
+                    if (!isDestroyed && !isFinishing && value != null) {
+                        prefs.edit().putString("theme",value).apply()
+                        showSeason(value)
+                    }
+                }
+            }.start()
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         homePageResumed = true
+        mainHandler.removeCallbacks(seasonPoll)
+        mainHandler.post(seasonPoll)
         accessRetries = 0
         if (::timerController.isInitialized) timerController.start()
         vpnStateReconciliationActive = true
@@ -931,7 +979,7 @@ class MainActivity : AppCompatActivity() {
         showAvailability(nameOrange, "orange_bf", "ORANGE BF")
         showAvailability(nameOrangeV2, "orange_bf_v2", "ORANGE BF V2")
         showAvailability(nameOrangeV3, "orange_bf_v3", "ORANGE BF V3")
-        showAvailability(nameTelecel, "telecel_bf", "TELECEL BF")
+        showAvailability(nameTelecel, "telecel_bf", "UDP MONDIAL")
         showAvailability(nameGlobal, "global_world", "GLOBAL MONDIAL")
 
         fun updateSelection(id: String?) {
@@ -1990,7 +2038,7 @@ class MainActivity : AppCompatActivity() {
         val drawable = when (network?.id) {
             "moov_tiktok" -> R.drawable.ic_tiktok_official
             "orange_bf", "orange_bf_v2", "orange_bf_v3" -> R.drawable.ic_operator_orange
-            "telecel_bf" -> R.drawable.ic_operator_telecel
+            "telecel_bf" -> R.drawable.ic_udp_mondial
             "global_world" -> R.drawable.global_africa_red
             else -> R.drawable.moov_africa_official
         }
@@ -2000,6 +2048,7 @@ class MainActivity : AppCompatActivity() {
         val inset = if (network?.id in listOf("moov_tiktok", "global_world")) logoSize / 4 else 0
         networkLogo.setPadding(inset, inset, inset, inset)
         val global = network?.id == "global_world"
+        networkFlagBurkina.visibility = if (network?.id == "telecel_bf") android.view.View.GONE else android.view.View.VISIBLE
         networkFlagBurkina.setImageResource(if (global) R.drawable.ic_global_world else R.drawable.ic_flag_bf)
         networkFlagBurkina.contentDescription = if (global) getString(R.string.global_coverage) else getString(R.string.burkina_faso)
         val showMoovCountries = network?.id in listOf("moov_bf", "moov_bf_v2", "moov_bf_v3")

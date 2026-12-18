@@ -17,17 +17,16 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28],application=Application::class)
 class VpnShareFieldsTest {
-    @Test fun credentialsAreSeparatedAndClearedWhenSharingStops() {
+    @Test fun addressAndPortAreSeparatedAndClearedWhenSharingStops() {
         val field=VpnShareService::class.java.getDeclaredField("state").apply {isAccessible=true}
-        field.set(null,VpnShareService.State("192.168.43.1",36399,"01234567"))
+        field.set(null,VpnShareService.State("192.168.43.1",8080))
         val controller=Robolectric.buildActivity(VpnToolsActivity::class.java,
             Intent(RuntimeEnvironment.getApplication(),VpnToolsActivity::class.java).putExtra("share",true)).setup()
         try {
             shadowOf(android.os.Looper.getMainLooper()).idle()
             val activity=controller.get()
             assertEquals(View.GONE,activity.findViewById<View>(R.id.toolValue).visibility)
-            for ((id,value) in listOf(R.id.shareAddress to "192.168.43.1",R.id.sharePort to "36399",
-                R.id.shareUsername to "Barka",R.id.sharePassword to "01234567")) {
+            for ((id,value) in listOf(R.id.shareAddress to "192.168.43.1",R.id.sharePort to "8080")) {
                 val view=activity.findViewById<TextView>(id)
                 assertEquals(value,view.text.toString());assertTrue(view.isTextSelectable)
             }
@@ -45,7 +44,7 @@ class VpnShareFieldsTest {
             field.set(null,null)
             shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
             assertEquals(View.GONE,activity.findViewById<View>(R.id.shareDetails).visibility)
-            assertEquals("",activity.findViewById<TextView>(R.id.sharePassword).text.toString())
+            assertEquals("",activity.findViewById<TextView>(R.id.sharePort).text.toString())
         } finally {field.set(null,null);controller.pause().stop().destroy()}
     }
 }

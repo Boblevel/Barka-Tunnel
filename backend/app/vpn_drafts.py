@@ -171,7 +171,7 @@ async def test_ssh_tls(body: SshTlsTarget, response: Response):
     except socket.gaierror:
         detail = "Résolution DNS impossible."
     except ssl.SSLCertVerificationError as exc:
-        detail = {62: "Le certificat ne couvre pas le nom SNI.",
+        detail = {62: "Le certificat ne couvre pas le nom SNI. Installez sur Stunnel un certificat incluant ce domaine ou choisissez un nom déjà couvert.",
                   10: "Certificat expiré.", 9: "Certificat pas encore valide."}.get(
                       exc.verify_code, "Certificat non reconnu ou chaîne incomplète.")
     except ssl.SSLError:

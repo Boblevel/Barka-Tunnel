@@ -309,6 +309,37 @@ def _redeem_shared_code(cx, device_id: str, hashed: str, now: int) -> tuple[bool
     return True, "Code Redeem activé avec succès."
 
 
+def _prioritize_paid_code(cx, device_id, code_id, now):
+    """Rotate only the waiting portion ahead of a frozen queue. No new credit."""
+    from .reseller_access import _blocked_from
+    blocked = _blocked_from(cx, device_id, now)
+    if blocked is None or blocked > now:
+        return
+    boundary = now
+    credit = cx.execute("""SELECT applied_from, applied_until, duration_seconds FROM activation_codes
+        WHERE id=? AND redeemed_device_id=? AND status='redeemed' AND deleted_at IS NULL""",
+        (code_id,device_id)).fetchone()
+    if not credit or not credit["applied_until"] or not credit["applied_from"]:
+        return
+    start,end = int(credit["applied_from"]), int(credit["applied_until"])
+    length = end-start
+    if start <= boundary or length <= 0 or length > int(credit["duration_seconds"]):
+        return
+    # Move earlier intervals forward, keeping the total expiry and their remaining lengths.
+    cx.execute("""UPDATE activation_codes SET applied_from=MAX(COALESCE(applied_from,redeemed_at),?)+?,
+        applied_until=applied_until+? WHERE redeemed_device_id=? AND status='redeemed' AND deleted_at IS NULL
+        AND applied_until>? AND applied_until<=? AND id<>?""",
+        (boundary,length,length,device_id,boundary,start,code_id))
+    cx.execute("""UPDATE redeem_usages SET applied_from=MAX(applied_from,?)+?,applied_until=applied_until+?
+        WHERE device_id=? AND applied_until>? AND applied_until<=?
+        AND redeem_code_id IN (SELECT id FROM redeem_codes WHERE status='active' AND deleted_at IS NULL)""",
+        (boundary,length,length,device_id,boundary,start))
+    cx.execute("""UPDATE weekly_trial_claims SET applied_until=applied_until+?
+        WHERE device_id=? AND applied_until>? AND applied_until<=?""",(length,device_id,boundary,start))
+    cx.execute("UPDATE activation_codes SET applied_from=?,applied_until=? WHERE id=?",
+               (boundary,boundary+length,code_id))
+
+
 def redeem_activation_code(device_id: str, code: str) -> tuple[bool, str, dict]:
     ensure_device(device_id)
     hashed = code_hash(code)
@@ -353,6 +384,10 @@ def redeem_activation_code(device_id: str, code: str) -> tuple[bool, str, dict]:
             message = "Ce code est gelé : le sous-panel du revendeur a expiré. Contactez votre revendeur pour son réabonnement."
         elif row["status"] == "redeemed":
             if row["redeemed_device_id"] == device_id:
+                if not str(row["plan_id"]).startswith("test_") and row["applied_until"]:
+                    settle_device_pause(cx,device_id,now)
+                    _prioritize_paid_code(cx,device_id,row["id"],now)
+                    row = cx.execute("SELECT * FROM activation_codes WHERE id=?", (row["id"],)).fetchone()
                 unlimited = row["plan_id"] == "unlimited" and row["created_by_reseller_id"] is None
                 success = unlimited or int(row["applied_until"] or 0) > now
                 message = "Ce code est déjà actif sur cet appareil." if success else "Ce code a expiré sur cet appareil."
@@ -377,7 +412,12 @@ def redeem_activation_code(device_id: str, code: str) -> tuple[bool, str, dict]:
             )
             success = True
             message = "Abonnement illimité activé avec succès."
+        elif str(row["plan_id"]).startswith("test_") and subscription_expiry(cx,device_id,now+1,now) <= now:
+            message = "Un forfait est gelé sur cet appareil. Code de test non consommé."
+        elif int(row["duration_seconds"] or 0) <= 0:
+            message = "Durée du code invalide. Code non consommé."
         else:
+            settle_device_pause(cx,device_id,now)
             device = cx.execute(
                 "SELECT * FROM devices WHERE device_id=?",
                 (device_id,),
@@ -414,6 +454,8 @@ def redeem_activation_code(device_id: str, code: str) -> tuple[bool, str, dict]:
                 (now, device_id, base, new_exp, row["id"]),
             )
 
+            if not str(row["plan_id"]).startswith("test_"):
+                _prioritize_paid_code(cx,device_id,row["id"],now)
             success = True
             message = "Abonnement activé avec succès."
 

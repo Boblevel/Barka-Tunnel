@@ -2,14 +2,21 @@ package com.barkatunnel.app.tools
 
 import java.io.ByteArrayOutputStream
 import java.net.*
-import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.Semaphore
 
-/** Authenticated LAN proxy. Every destination is reached exclusively through VPN SOCKS. */
+/** Local subnet proxy. Every destination is reached exclusively through VPN SOCKS. */
 class VpnShareProxy(private val address: InetAddress, private val socksPort: Int,
-                    private val authorization: String, private val vpnAlive: () -> Boolean) : AutoCloseable {
+                    private val vpnAlive: () -> Boolean) : AutoCloseable {
+    companion object {
+        internal fun localPeer(local: InetAddress, peer: InetAddress, prefix: Int): Boolean {
+            if (local !is Inet4Address || peer !is Inet4Address || !peer.isSiteLocalAddress || prefix !in 1..32) return false
+            val mask = -1 shl (32 - prefix)
+            return (java.nio.ByteBuffer.wrap(local.address).int and mask) ==
+                (java.nio.ByteBuffer.wrap(peer.address).int and mask)
+        }
+    }
     private val sockets = Collections.synchronizedSet(mutableSetOf<Socket>())
     private val permits = Semaphore(8)
     private val workers = Executors.newFixedThreadPool(16)
@@ -19,12 +26,17 @@ class VpnShareProxy(private val address: InetAddress, private val socksPort: Int
     fun start() {
         require(address.isSiteLocalAddress && !address.isLoopbackAddress)
         check(vpnAlive())
-        listener.bind(InetSocketAddress(address, 0), 8)
+        val prefix = NetworkInterface.getByInetAddress(address)?.interfaceAddresses
+            ?.firstOrNull { it.address == address }?.networkPrefixLength?.toInt()
+            ?: error("Missing local network")
+        require(address is Inet4Address && prefix in 1..32)
+        listener.reuseAddress = true
+        listener.bind(InetSocketAddress(address, 8080), 8)
         Thread({
             try {
                 while (!closed) {
                     val client = listener.accept()
-                    if (closed || !vpnAlive() || !client.inetAddress.isSiteLocalAddress || !permits.tryAcquire()) {
+                    if (closed || !vpnAlive() || !localPeer(address, client.inetAddress, prefix) || !permits.tryAcquire()) {
                         client.close(); continue
                     }
                     sockets.add(client)
@@ -52,12 +64,6 @@ class VpnShareProxy(private val address: InetAddress, private val socksPort: Int
             val headers = lines.drop(1).filter { it.isNotEmpty() }.map {
                 val colon = it.indexOf(':'); require(colon > 0 && !it.first().isWhitespace())
                 it.substring(0, colon).lowercase() to it.substring(colon + 1).trim()
-            }
-            val auth = headers.filter { it.first == "proxy-authorization" }
-            if (auth.size != 1 || !MessageDigest.isEqual(auth[0].second.toByteArray(), authorization.toByteArray())) {
-                client.getOutputStream().write(("HTTP/1.1 407 Proxy Authentication Required\r\n" +
-                    "Proxy-Authenticate: Basic realm=\"Barka Tunnel\"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n").toByteArray())
-                return
             }
             check(vpnAlive())
             val tunnel = request[0] == "CONNECT"

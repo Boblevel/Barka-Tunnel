@@ -15,6 +15,31 @@ from .security import require_admin
 router = APIRouter()
 
 
+class SeasonChoice(BaseModel):
+    theme: Literal["off","christmas","ramadan","tabaski"]
+
+
+@router.get("/v1/season")
+def current_season(response: Response):
+    from .db import connect
+    response.headers["Cache-Control"] = "no-store"
+    cx = connect()
+    try:
+        row = cx.execute("SELECT value FROM admin_state WHERE key='home_season'").fetchone()
+        return {"theme": row[0] if row and row[0] in ("christmas","ramadan","tabaski") else "off"}
+    finally:
+        cx.close()
+
+
+@router.put("/v1/admin/season", dependencies=[Depends(require_admin)])
+def set_season(body: SeasonChoice):
+    with transaction() as cx:
+        cx.execute("INSERT INTO admin_state(key,value,updated_at) VALUES('home_season',?,?) "
+                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+                   (body.theme,int(time.time())))
+    return {"theme":body.theme}
+
+
 class SuggestionRequest(DeviceRequest):
     request_id: UUID
     message: str = Field(min_length=3, max_length=2000)

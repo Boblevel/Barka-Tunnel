@@ -1,7 +1,7 @@
 <resources>
     <string name="vpn_share_title">VPN sharing to PC</string>
     <string name="vpn_speed_title">Test VPN speed</string>
-    <string name="vpn_share_help">1. Connect the VPN and your computer to the same Wi-Fi network, or enable phone Wi-Fi/USB tethering.\n2. Select the local address and start sharing.\n3. Configure the computer HTTP and HTTPS proxy using the displayed address, port and credentials.\nOnly proxy-configured applications use the VPN (TCP, no UDP). Use a trusted network. Sharing continues after closing this screen; stop it here or in the notification. A VPN disconnect stops sharing.</string>
+    <string name="vpn_share_help">Connect the VPN and enable a private hotspot. Join it on the PC, select the phone’s local address and start sharing.\n\nEnable the manual HTTP proxy on your PC. Enter the displayed address and port 8080. No login is required. All devices on the same subnet can use it. Stop sharing and disable the PC proxy when finished.</string>
     <string name="vpn_speed_help">Test your Wi-Fi, mobile data or VPN connection. The test uses approximately 3 MB of data.</string>
     <string name="tools_ready">Ready</string>
     <string name="tools_start">Start</string>
@@ -9,7 +9,6 @@
     <string name="tools_stopped">Stopped</string>
     <string name="tools_vpn_required">Connect the VPN first. No direct connection outside the tunnel.</string>
     <string name="tools_no_lan">Enable Wi-Fi or USB tethering and try again.</string>
-    <string name="tools_share_credentials">Sharing active\nUsername: %1$s\nPassword: %2$s</string>
     <string name="tools_share_failed">Unable to start sharing on this address.</string>
     <string name="tools_speed_failed">Test interrupted or server unreachable through the VPN. Try again.</string>
     <string name="tools_latency">Measuring HTTPS latency</string>

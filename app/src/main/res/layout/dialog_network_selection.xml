@@ -344,9 +344,9 @@
         <ImageView
             android:layout_width="56dp"
             android:layout_height="56dp"
-            android:contentDescription="Telecel BF"
+            android:contentDescription="UDP MONDIAL"
             android:scaleType="fitCenter"
-            android:src="@drawable/ic_operator_telecel" />
+            android:src="@drawable/ic_udp_mondial" />
 
         <TextView
             android:id="@+id/optionTelecelName"
@@ -354,17 +354,10 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="12dp"
             android:layout_weight="1"
-            android:text="TELECEL BF"
+            android:text="UDP MONDIAL"
             android:textColor="@color/barka_text"
             android:textSize="16sp"
             android:textStyle="bold" />
-
-        <ImageView
-            android:layout_width="26dp"
-            android:layout_height="18dp"
-            android:layout_marginEnd="10dp"
-            android:contentDescription="@string/burkina_faso"
-            android:src="@drawable/ic_flag_bf" />
 
         <ImageView android:id="@+id/optionTelecelCheck"
             android:layout_width="38dp" android:layout_height="38dp" android:padding="3dp"
