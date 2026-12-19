@@ -65,11 +65,7 @@ async def _resolve_target(target):
         addresses = [_public_target(host)]
     except ValueError:
         addresses = await resolve(host, "le serveur TLS")
-    if host != sni:
-        valid = set(await resolve(sni, "le SNI"))
-        addresses = [ip for ip in addresses if ip in valid]
-        if not addresses:
-            raise HTTPException(400, "DNS • le SNI et le serveur ne partagent aucune adresse IP. Le certificat et le compte SSH n’ont pas été testés.")
+    # Only the configured host is dialled. TLS validates the SNI against the certificate.
     return str(min(addresses, key=lambda ip: ip.version)), sni
 
 

@@ -30,9 +30,13 @@ def test_season_switch(env):
     with client_for(env[5]) as c:
         assert c.get('/v1/season').json()=={'theme':'off'}
         path='/v1/admin/season'
-        assert c.put(path,json={'theme':'tabaski'},headers={'X-Admin-Token':'bad'}).status_code==401
+        assert c.put(path,json={'theme':'christmas'},headers={'X-Admin-Token':'bad'}).status_code==401
         assert c.put(path,json={'theme':'bad'}).status_code==422
-        for theme in ['christmas','tabaski','ramadan','off']:
+        assert c.put(path,json={'theme':'tabaski'}).status_code==422
+        with env[0].transaction() as cx:
+            cx.execute("INSERT OR REPLACE INTO admin_state(key,value,updated_at) VALUES('home_season','tabaski',1)")
+        assert c.get('/v1/season').json()=={'theme':'off'}
+        for theme in ['christmas','ramadan','off']:
             assert c.put(path,json={'theme':theme}).status_code==200
             assert c.get('/v1/season').json()=={'theme':theme}
 

@@ -67,6 +67,31 @@ class NetworkSelectionLockTest {
         assertFalse(dialog.isShowing)
         assertNull(a.getSharedPreferences("barka_home_preferences",0).getString("selected_network_id",null))
     }
+    @Test fun seasonSitsOnTheRingAndLeavesThePowerIconClear() {
+        val a = Robolectric.buildActivity(MainActivity::class.java).get()
+        a.setTheme(R.style.Theme_BarkaTunnel)
+        val root = android.view.LayoutInflater.from(a).inflate(R.layout.activity_main, null)
+        val power = root.findViewById<android.widget.TextView>(R.id.powerButton)
+        MainActivity::class.java.getDeclaredField("powerButton").apply { isAccessible = true }.set(a, power)
+        val show = MainActivity::class.java.getDeclaredMethod("showSeason", String::class.java).apply { isAccessible = true }
+        val decoration = MainActivity::class.java.getDeclaredField("decoration").apply { isAccessible = true }
+        for (size in listOf(210, 220, 660)) {
+            power.layout(40, size, 40 + size, 2 * size)
+            for (theme in listOf("christmas", "ramadan")) {
+                show.invoke(a, theme)
+                val bounds = (decoration.get(a) as android.graphics.drawable.Drawable).bounds
+                assertTrue(bounds.left > power.left + size / 2)
+                assertTrue(bounds.bottom < power.top + size / 3)
+                val ringX = power.left + size * 80 / 100
+                val ringY = power.top + size / 10
+                assertTrue(bounds.contains(ringX, ringY))
+                if (theme == "christmas") assertTrue(bounds.top < power.top)
+            }
+            show.invoke(a, "off")
+            assertNull(decoration.get(a))
+        }
+    }
+
     @Test fun selectingNetworkClosesDialogAndPersistsChoice() {
         val a=Robolectric.buildActivity(MainActivity::class.java).get()
         a.setTheme(R.style.Theme_BarkaTunnel)
@@ -78,15 +103,25 @@ class NetworkSelectionLockTest {
         for(name in listOf("networkIpValue","networkIpStatus")) field(name,text())
         field("networkIpCard",View(a))
         try {
-            for((viewId,id) in listOf(R.id.optionGlobal to "global_world",R.id.optionTelecel to "telecel_bf",R.id.optionMoov to "moov_bf")) {
+            for((viewId,id) in listOf(R.id.optionGlobal to "global_world",R.id.optionTiktok to "moov_tiktok",R.id.optionTelecel to "telecel_bf",R.id.optionMoov to "moov_bf")) {
                 call(a,"showNetworkDialog")
                 val dialog=ShadowDialog.getLatestDialog()
                 dialog.findViewById<View>(viewId).performClick()
                 assertFalse(dialog.isShowing)
                 val flagView = MainActivity::class.java.getDeclaredField("networkFlagBurkina")
                     .apply { isAccessible = true }.get(a) as android.widget.ImageView
-                assertEquals(a.getString(if (id == "global_world") R.string.global_coverage else R.string.burkina_faso),
-                    flagView.contentDescription)
+                val withFlag = id == "moov_bf"
+                assertEquals(if (withFlag) View.VISIBLE else View.GONE, flagView.visibility)
+                assertEquals(if (withFlag) a.getString(R.string.burkina_faso) else null, flagView.contentDescription)
+                val logo = MainActivity::class.java.getDeclaredField("networkLogo")
+                    .apply { isAccessible = true }.get(a) as android.widget.ImageView
+                assertNotNull(logo.drawable)
+                if (!withFlag) {
+                    val row = dialog.findViewById<android.view.ViewGroup>(viewId)
+                    assertEquals(3, row.childCount)
+                    assertTrue(row.getChildAt(0).paddingLeft > 0)
+                    assertEquals(a.resources.getDimensionPixelSize(R.dimen.home_network_logo_size) / 4, logo.paddingLeft)
+                }
                 assertEquals(id,a.getSharedPreferences("barka_home_preferences",0).getString("selected_network_id",null))
                 for(row in listOf(R.id.optionGlobal,R.id.optionTelecel,R.id.optionMoov,R.id.optionOrange,R.id.optionTiktok)) {
                     assertEquals(row==viewId,dialog.findViewById<View>(row).isSelected)

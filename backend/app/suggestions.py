@@ -16,7 +16,7 @@ router = APIRouter()
 
 
 class SeasonChoice(BaseModel):
-    theme: Literal["off","christmas","ramadan","tabaski"]
+    theme: Literal["off","christmas","ramadan"]
 
 
 @router.get("/v1/season")
@@ -26,7 +26,7 @@ def current_season(response: Response):
     cx = connect()
     try:
         row = cx.execute("SELECT value FROM admin_state WHERE key='home_season'").fetchone()
-        return {"theme": row[0] if row and row[0] in ("christmas","ramadan","tabaski") else "off"}
+        return {"theme": row[0] if row and row[0] in ("christmas","ramadan") else "off"}
     finally:
         cx.close()
 

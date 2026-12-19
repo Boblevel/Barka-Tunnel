@@ -19,6 +19,7 @@ with sync_playwright() as pw:
   page.route('https://panel.test/v1/season',lambda r:r.fulfill(json={'theme':'off'}))
   page.route('https://panel.test/v1/admin/season',lambda r:r.fulfill(json=r.request.post_data_json))
   page.locator('#seasonButton').click(timeout=3000)
+  assert page.locator('#seasonChoice option').evaluate_all('(xs)=>xs.map(x=>x.value)')==['off','christmas','ramadan']
   page.locator('#seasonChoice').select_option('christmas',timeout=3000)
   page.locator('#seasonSave').click()
   page.get_by_text('Décor enregistré.',exact=True).wait_for(timeout=3000)
@@ -34,7 +35,7 @@ with sync_playwright() as pw:
   def mock_test(route):
    requests.append(route.request.post_data_json)
    if requests[-1]["sni"]=="other.invalid":
-    route.fulfill(status=400,json={"detail":"DNS • aucune adresse IP commune."})
+    route.fulfill(status=502,json={"detail":"Le certificat ne couvre pas le nom SNI."})
     return
    route.fulfill(json=dict(tls_cert_sha256="a"*64,expires="Jan 1 10:00:00 2027 GMT",ssh=True))
   page.route('https://panel.test/v1/admin/vpn/test-ssh-tls',mock_test)
@@ -55,10 +56,15 @@ with sync_playwright() as pw:
   assert 'tls_cert_sha256' not in service.locator('.config').input_value()
   service.locator('[data-config-key=port]').fill('443')
   sni=service.locator('[data-config-key=sni]')
+  sni.fill('second.invalid')
+  service.locator('.ssh-tls-check').click()
+  service.locator('.ssh-tls-result').get_by_text("service SSH détecté",exact=False).wait_for(timeout=5000)
+  assert requests[-1]==dict(host='test.invalid',port=443,sni='second.invalid')
+  assert sni.input_value()=='second.invalid'
   sni.fill('other.invalid')
   before=service.locator('.config').input_value()
   service.locator('.ssh-tls-check').click()
-  service.locator('.ssh-tls-result').get_by_text('aucune adresse IP',exact=False).wait_for(timeout=5000)
+  service.locator('.ssh-tls-result').get_by_text('ne couvre pas le nom SNI',exact=False).wait_for(timeout=5000)
   service.locator('.ssh-test-domain').click()
   service.locator('.ssh-use-domain').wait_for(timeout=5000)
   assert requests[-1]==dict(host='test.invalid',port=443,sni='test.invalid')
@@ -119,10 +125,10 @@ with sync_playwright() as pw:
   assert page.locator('#resellers .reseller-card:visible').count()==2
   assert page.locator('#resellers .reseller-body:visible').count()==0
   page.evaluate("TOKEN='fixture';showPage('resellers');openResellerPage('1')")
-  page.evaluate('window.scrollTo(0,150)');page.wait_for_timeout(50)
+  page.evaluate("window.scrollTo({top:150,behavior:'instant'})")
   saved=page.evaluate('window.scrollY')
   page.evaluate("savePanelView();selectedResellerId=null;resellerViews();showPage('dashboard');restorePanelView()")
-  page.wait_for_timeout(100)
+  page.wait_for_function('y=>Math.abs(window.scrollY-y)<=2',arg=saved,timeout=3000)
   assert page.locator('.page.active').get_attribute('data-page')=='resellers'
   assert page.locator('#resellers .reseller-card:visible').count()==1
   assert abs(page.evaluate('window.scrollY')-saved)<=2

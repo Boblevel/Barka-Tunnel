@@ -316,6 +316,7 @@ class MainActivity : AppCompatActivity() {
         val addAccessButton = homePage.findViewById<android.view.View>(R.id.addAccessButton)
         connectButton = homePage.findViewById(R.id.connectButton)
         powerButton = homePage.findViewById(R.id.powerButton)
+        powerButton.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> positionDecoration() }
 
         networkIpValue = homePage.findViewById(R.id.networkIpValue)
         networkIpStatus = homePage.findViewById(R.id.networkIpStatus)
@@ -686,23 +687,30 @@ class MainActivity : AppCompatActivity() {
     private fun showSeason(theme: String) {
         if (!::powerButton.isInitialized || displayedSeason == theme) return
         displayedSeason = theme
-        decoration?.let { powerButton.overlay.remove(it) }
+        val parent = powerButton.parent as? android.view.ViewGroup ?: return
+        decoration?.let { parent.overlay.remove(it) }
         decoration = null
         val icon = when (theme) {
             "christmas" -> R.drawable.season_christmas
             "ramadan" -> R.drawable.season_ramadan
-            "tabaski" -> R.drawable.season_tabaski
             else -> return
         }
         val badge = androidx.appcompat.content.res.AppCompatResources.getDrawable(this, icon)?.mutate() ?: return
         decoration = badge
-        powerButton.post {
-            if (decoration === badge && !isDestroyed) {
-                val w = powerButton.width
-                badge.setBounds(w/2, 0, w, w*2/5)
-                powerButton.overlay.add(badge)
-            }
-        }
+        positionDecoration()
+        parent.overlay.add(badge)
+    }
+
+    // The overlay belongs to the parent so the brim can sit above the button.
+    private fun positionDecoration() {
+        val badge = decoration ?: return
+        val diameter = minOf(powerButton.width, powerButton.height)
+        if (diameter <= 0) return
+        val hat = displayedSeason == "christmas"
+        val width = diameter * (if (hat) 36 else 32) / 100
+        val left = powerButton.left + diameter * (if (hat) 62 else 69) / 100
+        val top = powerButton.top + diameter * (if (hat) -10 else 2) / 100
+        badge.setBounds(left, top, left + width, top + width * 4 / 5)
     }
     private val seasonPoll = object : Runnable {
         override fun run() {
@@ -2045,12 +2053,11 @@ class MainActivity : AppCompatActivity() {
 
         networkLogo.setImageResource(drawable)
         val logoSize = resources.getDimensionPixelSize(R.dimen.home_network_logo_size)
-        val inset = if (network?.id in listOf("moov_tiktok", "global_world")) logoSize / 4 else 0
+        val inset = if (network?.id in listOf("moov_tiktok", "global_world", "telecel_bf")) logoSize / 4 else 0
         networkLogo.setPadding(inset, inset, inset, inset)
-        val global = network?.id == "global_world"
-        networkFlagBurkina.visibility = if (network?.id == "telecel_bf") android.view.View.GONE else android.view.View.VISIBLE
-        networkFlagBurkina.setImageResource(if (global) R.drawable.ic_global_world else R.drawable.ic_flag_bf)
-        networkFlagBurkina.contentDescription = if (global) getString(R.string.global_coverage) else getString(R.string.burkina_faso)
+        val hideFlag = network?.id in listOf("telecel_bf", "moov_tiktok", "global_world")
+        networkFlagBurkina.visibility = if (hideFlag) android.view.View.GONE else android.view.View.VISIBLE
+        networkFlagBurkina.contentDescription = if (hideFlag) null else getString(R.string.burkina_faso)
         val showMoovCountries = network?.id in listOf("moov_bf", "moov_bf_v2", "moov_bf_v3")
         networkFlagNiger.visibility = if (showMoovCountries) {
             android.view.View.VISIBLE

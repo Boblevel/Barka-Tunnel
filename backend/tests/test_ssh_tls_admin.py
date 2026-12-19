@@ -37,7 +37,7 @@ def test_vps_export_normalized_and_published_only_on_request(env,monkeypatch):
     monkeypatch.setattr(api, "_probe_ssh_tls", AsyncMock(return_value={"ssh":True,"tls_cert_sha256":"ab"*32}))
     device = "test-new-ssh-tls"
     env[1].start_trial(device)
-    config = dict(ssl_host="ssh.example.org",ssl_sni="ssh.example.org",ssl_port=8443,
+    config = dict(ssl_host="ssh.example.org",ssl_sni="edge.example.net",ssl_port=8443,
                   ssl_ssh_host="ssh.example.org", username="fixture", password=" test ",
                   ssl_verify=True,tls_cert_sha256="AB:"*31+"AB",tls_test_status="ok")
     with client_for(env[5]) as c:
@@ -54,7 +54,7 @@ def test_vps_export_normalized_and_published_only_on_request(env,monkeypatch):
         assert saved.status_code==200, saved.text
         assert c.post("/v1/admin/vpn/apply",json={"revision":saved.json()["revision"],"network_ids":["moov_tiktok"]}).status_code==200
         result = c.post("/v1/vpn/profile",json={"device_id":device,"network_id":"moov_tiktok"}).json()
-        assert result["config"] == dict(host="ssh.example.org",sni="ssh.example.org",port=8443,
+        assert result["config"] == dict(host="ssh.example.org",sni="edge.example.net",port=8443,
                      username="fixture",password=" test ",ssl_verify=True,tls_cert_sha256="ab"*32)
 
 
@@ -74,6 +74,10 @@ def test_no_internal_address_or_mixed_dns(monkeypatch):
         resolver.return_value = resolver.return_value[:1]
         assert await api._resolve_target(target)==("1.1.1.1","ssh.example.org")
         target.host="8.8.8.8"
+        resolver.reset_mock()
+        assert await api._resolve_target(target)==("8.8.8.8",target.sni)
+        resolver.assert_not_awaited()
+        target.sni="invalid name"
         with pytest.raises(HTTPException):
             await api._resolve_target(target)
     asyncio.run(run())
@@ -137,7 +141,7 @@ def test_real_local_tls_and_banner(tmp_path,monkeypatch):
     asyncio.run(run())
 
 
-def test_dns_errors_and_shared_addresses_never_use_credentials(env, monkeypatch):
+def test_dial_only_public_server_and_authenticate_separate_sni(env, monkeypatch):
     from app import vpn_drafts as api
     target = api.SshTlsTarget(host="vpn.example.org", port=8443, sni="ssh.example.org")
     async def run():
@@ -148,15 +152,24 @@ def test_dns_errors_and_shared_addresses_never_use_credentials(env, monkeypatch)
         monkeypatch.setattr(api.asyncio, "open_connection", dial)
         a = [(0, 0, 0, "", ("1.1.1.1", 8443))]
         b = [(0, 0, 0, "", ("8.8.8.8", 8443))]
-        for answers, reason in (([socket.gaierror()], "serveur TLS"), ([a, []], "le SNI"),
-                                ([a, b], "aucune adresse IP")):
+        for answers in ([socket.gaierror()], [[]]):
             lookups.side_effect = answers
             with pytest.raises(HTTPException) as failure:
                 await api._probe_ssh_tls(target)
-            assert reason in failure.value.detail
+            assert "serveur TLS" in failure.value.detail
             dial.assert_not_awaited()
-        lookups.side_effect = [a+b, b]
-        assert await api._resolve_target(target) == ("8.8.8.8", target.sni)
+        lookups.reset_mock()
+        lookups.side_effect = [a+b]
+        dial.side_effect = ssl.SSLCertVerificationError("SNI mismatch")
+        with pytest.raises(ssl.SSLCertVerificationError):
+            await api._probe_ssh_tls(target)
+        lookups.assert_awaited_once()
+        assert lookups.await_args.args[0] == "vpn.example.org."
+        dial.assert_awaited_once()
+        assert dial.await_args.args == ("1.1.1.1", target.port)
+        assert dial.await_args.kwargs["server_hostname"] == target.sni
+        assert dial.await_args.kwargs["ssl"].check_hostname
+        assert dial.await_args.kwargs["ssl"].verify_mode == ssl.CERT_REQUIRED
     asyncio.run(run())
 
 
