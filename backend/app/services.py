@@ -56,6 +56,7 @@ def access_state(device_id: str) -> dict:
     now = now_ts()
     cx = connect()
     try:
+        cx.execute("BEGIN")  # One consistent snapshot for time, moderation and grants.
         row = cx.execute(
             "SELECT * FROM devices WHERE device_id=?",
             (device_id,),
@@ -394,7 +395,8 @@ def redeem_activation_code(device_id: str, code: str) -> tuple[bool, str, dict]:
             else:
                 success = False
                 message = "Ce code a déjà été utilisé."
-        elif row["status"] != "issued":
+        elif row["status"] != "issued" or any(row[k] is not None for k in
+                ("redeemed_device_id", "redeemed_at", "applied_from", "applied_until")):
             success = False
             message = "Ce code a été désactivé."
         elif str(row["plan_id"]).startswith("test_") and cx.execute(
@@ -459,6 +461,15 @@ def redeem_activation_code(device_id: str, code: str) -> tuple[bool, str, dict]:
             success = True
             message = "Abonnement activé avec succès."
 
+        # An existing balance is never proof that this particular code was used.
+        if success and row is not None:
+            receipt = cx.execute("""SELECT 1 FROM activation_codes WHERE id=? AND code_hash=?
+                AND status='redeemed' AND redeemed_device_id=? AND redeemed_at IS NOT NULL
+                AND deleted_at IS NULL AND (applied_until>? OR
+                (plan_id='unlimited' AND created_by_reseller_id IS NULL))""",
+                (row["id"], hashed, device_id, now)).fetchone()
+            if not receipt:
+                raise RuntimeError("Activation non confirmée")
     access = access_state(device_id)
     if success and (not access["allowed"] or (int(access["remaining_seconds"]) <= 0 and not access.get("unlimited"))):
         return False, "Aucun temps actif. Actualisez votre accès ou contactez l’administration.", access

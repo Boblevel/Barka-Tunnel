@@ -3,43 +3,26 @@ const vm = require('node:vm');
 const path = require('node:path');
 const fs = require('node:fs');
 const src = fs.readFileSync(path.join(__dirname,'../app/admin_panel.py'),'utf8');
-const a = src.indexOf('const guideFields=');
-const b = src.indexOf('\n}',src.indexOf('finally{videoSaving=false;',a))+2;
-const controls = new Map();
-const field = id => {
-  if(!controls.has(id)) controls.set(id,{addEventListener(){},focus(){}});
-  return controls.get(id);
-};
-const checked = {};
-const $ = field;
-let data = {guide:'https://www.youtube.com/watch?v=abcdefghijk',ip_finder:'',guide_source:'mp4',ip_finder_source:'mp4'};
-let saves = 0;
-const api = async (_,opts) => {
-  if(opts){saves++;data=JSON.parse(opts.body);}
-  return {...data};
-};
-const document = { querySelector(selector){
-  const name=selector.match(/name="(.*?)"/)[1],value=selector.match(/value="(.*?)"/)?.[1];
-  if(!value)return {value:checked[name]};
-  assert.ok(src.includes('name="'+name+'" value="'+value+'"'));
-  return {set checked(v){if(v)checked[name]=value;}};
-}};
-const ctx = vm.createContext({$,document,api});
-vm.runInContext(src.slice(a,b),ctx);
+const page = src.split('<section class="page" data-page="suggestions">')[1].split('<section class="page"')[0];
+assert.ok(page.includes('id="suggestionList"') && page.includes('id="suggestionToggle"'));
+assert.ok(page.includes('id="moderationList"') && page.includes('id="suggestionNext"'));
+assert.doesNotMatch(page, /YouTube|videoControls|videoSettings/i);
+assert.doesNotMatch(src, /loadVideoGuides|saveVideoGuides/);
+const start = src.indexOf("let codeRead=");
+const end = src.indexOf("function formatDate(",start);
+const ctx = vm.createContext({
+    document:{addEventListener(){}},$:()=>null,renderAccessLists(){},scheduleRedeemRefresh(){},
+    loadAllCodes:async()=>[],latestCodes:[],latestRedeems:[]
+});
+vm.runInContext(src.slice(start,end),ctx);
 (async()=>{
-  await ctx.loadVideoGuides();
-  assert.deepEqual(checked,{guide_source:'mp4',ip_finder_source:'mp4'});
-  checked.ip_finder_source='youtube';
-  await ctx.saveVideoGuides();
-  assert.equal(saves,0);
-  $('videoIp').value=data.guide;
-  for(const [guide,ip] of [['mp4','youtube'],['youtube','mp4']]){
-    checked.guide_source=guide;checked.ip_finder_source=ip;
-    await ctx.saveVideoGuides();
-    assert.equal(data.guide_source,guide);assert.equal(data.ip_finder_source,ip);
-    await ctx.loadVideoGuides();
-    assert.equal(checked.guide_source,guide);assert.equal(checked.ip_finder_source,ip);
-  }
-  assert.equal(saves,2);
-  console.log('Choix et relecture des deux sources vérifiés.');
+  let release;
+  const slow = new Promise(resolve=>{release=resolve});
+  ctx.loadAllCodes=()=>slow;
+  const first = ctx.loadCodes();
+  ctx.loadAllCodes=async()=>[{status:'redeemed'}];
+  await ctx.loadCodes();
+  release([{status:'issued'}]);
+  await first;
+  assert.equal(ctx.latestCodes[0].status,'redeemed');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -93,4 +93,29 @@ class IpAssistantCycleTest {
         assertFalse(IpSearchService.addressChanged("100.74.1.1", "100.74.1.1"))
         assertTrue(IpSearchService.addressChanged("100.74.1.1", "100.76.1.2"))
     }
+
+    @Test fun repeatedSearchAfterCompletionAndShutdown() = withService { s ->
+        val begin = s.javaClass.getDeclaredMethod("beginAirplaneCycle").apply { isAccessible=true }
+        var previous = 0L
+        repeat(3) {
+            if (it > 0) assertEquals(true,begin.invoke(s))
+            val id = read(s,"pendingCommand") as Long
+            assertTrue(id > previous)
+            assertFalse(BarkaAssistantService.claimCommand(previous,true))
+            assertTrue(BarkaAssistantService.claimCommand(id,true))
+            setRadio(s,true)
+            advance(2000)
+            assertEquals(false,read(s,"requestedAirplaneState"))
+            setRadio(s,false)
+            advance(3100)
+            assertFalse(read(s,"cycleInProgress") as Boolean)
+            previous = id
+            if (it == 1) {
+                s.onShutdown()
+                assertFalse(BarkaAssistantService.canIssueCommands())
+                s.onReady()
+                assertTrue(BarkaAssistantService.canIssueCommands())
+            }
+        }
+    }
 }

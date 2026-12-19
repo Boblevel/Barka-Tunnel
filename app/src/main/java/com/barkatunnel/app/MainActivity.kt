@@ -91,6 +91,16 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var homeBrandName: TextView
 
+    private val customProfiles = CustomProfiles(this) {
+        if (allowNetworkSelection()) {
+            val option = NetworkOption.ALL.first { it.id == "custom_vpn" }
+            selectedNetwork = option
+            saveSelectedNetwork(option)
+            homeController?.let { handleHomeResult(it.selectNetwork(option)) } ?: uiBinder.showNetwork(option)
+            updateSelectedNetworkLogo(option)
+            refreshNetworkIp()
+        }
+    }
     private var selectedNetwork: NetworkOption? = null
     private var homeController: HomeController? = null
     private lateinit var homeJournalPager: ViewPager2
@@ -301,6 +311,9 @@ class MainActivity : AppCompatActivity() {
         networkFlagNiger = homePage.findViewById(R.id.networkFlagNiger)
         networkFlagTogo = homePage.findViewById(R.id.networkFlagTogo)
 
+        homePage.findViewById<View>(R.id.buttonCustomTransfer).setOnClickListener {
+            if (allowNetworkSelection()) customProfiles.transfers()
+        }
         buttonFreeTrial = homePage.findViewById(R.id.buttonFreeTrial)
         updateGiftVisibility()
         val brandBarka = getString(R.string.main_brand_barka)
@@ -398,7 +411,7 @@ class MainActivity : AppCompatActivity() {
 
         buttonRefresh.setOnClickListener {
             refreshNetworkIp()
-            refreshVpnServices(force = true, requestedProfile = selectedNetwork?.id)
+            refreshVpnServices(force = true, requestedProfile = selectedNetwork?.id?.takeUnless { it == "custom_vpn" })
             updateCoordinator.check(showNoUpdate = true, force = true)
 
             val controller = requireController() ?: return@setOnClickListener
@@ -968,6 +981,8 @@ class MainActivity : AppCompatActivity() {
         showAvailability(nameGlobal, "global_world", "GLOBAL MONDIAL")
 
         fun updateSelection(id: String?) {
+            dialog.findViewById<ImageView>(R.id.optionCustomCheck).setImageResource(
+                if (id == "custom_vpn") R.drawable.ic_selection_badge else R.drawable.ic_selection_empty)
             checkTiktok.setImageResource(if (id == "moov_tiktok") R.drawable.ic_selection_badge else R.drawable.ic_selection_empty)
             checkMoov.setImageResource(if (id == "moov_bf") R.drawable.ic_selection_badge else R.drawable.ic_selection_empty)
             checkMoovV2.setImageResource(if (id == "moov_bf_v2") R.drawable.ic_selection_badge else R.drawable.ic_selection_empty)
@@ -1028,6 +1043,10 @@ class MainActivity : AppCompatActivity() {
         dialog.findViewById<android.view.View>(R.id.networkDialogClose)
             .setOnClickListener { dialog.dismiss() }
 
+        dialog.findViewById<View>(R.id.optionCustom).setOnClickListener {
+            dialog.dismiss()
+            if (allowNetworkSelection()) customProfiles.choose()
+        }
         dialog.findViewById<android.view.View>(R.id.optionTiktok)
             .setOnClickListener { select("moov_tiktok") }
 
@@ -2021,6 +2040,7 @@ class MainActivity : AppCompatActivity() {
         network: NetworkOption?
     ) {
         val drawable = when (network?.id) {
+            "custom_vpn" -> R.drawable.ic_custom_vpn
             "moov_tiktok" -> R.drawable.ic_tiktok_official
             "orange_bf", "orange_bf_v2", "orange_bf_v3" -> R.drawable.ic_operator_orange
             "telecel_bf" -> R.drawable.ic_udp_mondial
@@ -2030,9 +2050,9 @@ class MainActivity : AppCompatActivity() {
 
         networkLogo.setImageResource(drawable)
         val logoSize = resources.getDimensionPixelSize(R.dimen.home_network_logo_size)
-        val inset = if (network?.id in listOf("moov_tiktok", "global_world", "telecel_bf")) logoSize / 4 else 0
+        val inset = if (network?.id == "custom_vpn") logoSize / 6 else if (network?.id in listOf("moov_tiktok", "global_world", "telecel_bf")) logoSize / 4 else 0
         networkLogo.setPadding(inset, inset, inset, inset)
-        val hideFlag = network?.id in listOf("telecel_bf", "moov_tiktok", "global_world")
+        val hideFlag = network?.id in listOf("custom_vpn", "telecel_bf", "moov_tiktok", "global_world")
         networkFlagBurkina.visibility = if (hideFlag) android.view.View.GONE else android.view.View.VISIBLE
         networkFlagBurkina.contentDescription = if (hideFlag) null else getString(R.string.burkina_faso)
         val showMoovCountries = network?.id in listOf("moov_bf", "moov_bf_v2", "moov_bf_v3")

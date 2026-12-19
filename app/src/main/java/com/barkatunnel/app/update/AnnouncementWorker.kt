@@ -38,8 +38,15 @@ internal object Announcements {
 
     @Synchronized
     fun display(c: Context, messages: JSONArray) {
-        if (messages.length() == 0 || !allowed(c)) return
+        if (!allowed(c)) return
         val manager = c.getSystemService(NotificationManager::class.java)
+        val ordered = (0 until messages.length()).map { messages.getJSONObject(it) }
+            .sortedBy { it.getLong("id") }
+        val live = ordered.map { "announcement-${it.getLong("id")}" }.toSet()
+        manager.activeNotifications.filter {
+            it.id == 6310 && it.tag?.startsWith("announcement-") == true && it.tag !in live
+        }.forEach { manager.cancel(it.tag, it.id) }
+        if (ordered.isEmpty()) return
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Barka Tunnel • Infos",
                 NotificationManager.IMPORTANCE_DEFAULT))
@@ -49,8 +56,7 @@ internal object Announcements {
         val open = PendingIntent.getActivity(c, 6310, Intent(c, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        for (i in 0 until messages.length()) {
-            val item = messages.getJSONObject(i)
+        for ((i,item) in ordered.withIndex()) {
             val id = item.getLong("id")
             if (id <= prefs.getLong("last", 0L)) continue
             val body = item.getString("message")

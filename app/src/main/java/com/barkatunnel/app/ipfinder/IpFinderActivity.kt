@@ -487,9 +487,13 @@ class IpFinderActivity : AppCompatActivity() {
     companion object {
         // The search service and activity lifecycle callbacks run on the main thread.
         private var foreground: WeakReference<IpFinderActivity>? = null
-        internal fun openSearchSession(args: Bundle): Boolean {
+        internal fun openSearchSession(args: Bundle, local: Boolean): Boolean {
             val screen = foreground?.get() ?: return false
             if (screen.isFinishing || screen.isDestroyed || !screen.hasWindowFocus()) return false
+            if (local && Build.VERSION.SDK_INT >= 24 && runCatching {
+                    if (!screen.isLocalVoiceInteractionSupported) false
+                    else { screen.startLocalVoiceInteraction(args); true }
+                }.getOrDefault(false)) return true
             return runCatching { screen.showAssist(args) }.getOrDefault(false)
         }
         private var visibleActivities = 0

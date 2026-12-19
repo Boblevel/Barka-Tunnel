@@ -132,14 +132,16 @@ object VpnProfileConfigParser {
         )
     }
 
-    private fun parseVless(json: JSONObject): VpnProfileConfig.Vless {
+    internal fun parsePersonalVless(json: JSONObject) = parseVless(json, personal = true)
+
+    private fun parseVless(json: JSONObject, personal: Boolean = false): VpnProfileConfig.Vless {
         // JSON null is not a hostname, URI or forced destination.
         for (key in listOf("uri", "ip", "server_ip", "proxy_host", "proxy_port",
             "fingerprint", "verify_cert_name", "pinned_cert_sha256", "proxy_payload")) {
             if (json.isNull(key)) json.remove(key)
         }
         val uri = json.optString("uri").trim()
-        if (uri.isNotBlank()) return parseVlessUri(uri, json)
+        if (uri.isNotBlank()) return parseVlessUri(uri, json, personal)
 
         val uuid = requiredString(json, "uuid")
         if (!UUID_REGEX.matches(uuid)) {
@@ -147,7 +149,7 @@ object VpnProfileConfigParser {
         }
 
         val network = requiredString(json, "network").lowercase()
-        if (network != "ws") {
+        if (network != "ws" && !(personal && network == "tcp")) {
             throw BarkaBackendException("Barka Tunnel attend VLESS WebSocket (ws).")
         }
 
@@ -204,7 +206,7 @@ object VpnProfileConfigParser {
         }
     }
 
-    private fun parseVlessUri(raw: String, json: JSONObject): VpnProfileConfig.Vless {
+    private fun parseVlessUri(raw: String, json: JSONObject, personal: Boolean): VpnProfileConfig.Vless {
         val uri = try {
             URI(raw)
         } catch (_: Exception) {
@@ -224,8 +226,8 @@ object VpnProfileConfigParser {
         if (port !in 1..65535) throw BarkaBackendException("Port VPN invalide : port")
 
         val query = parseQuery(uri.rawQuery.orEmpty())
-        val network = (query["type"] ?: query["network"] ?: "").lowercase()
-        if (network != "ws") {
+        val network = (query["type"] ?: query["network"] ?: if (personal) "tcp" else "").lowercase()
+        if (network != "ws" && !(personal && network == "tcp")) {
             throw BarkaBackendException("Barka Tunnel attend VLESS WebSocket (ws).")
         }
         val security = (query["security"] ?: "none").lowercase()

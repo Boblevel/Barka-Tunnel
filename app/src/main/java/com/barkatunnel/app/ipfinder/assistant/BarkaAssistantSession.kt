@@ -24,8 +24,10 @@ class BarkaAssistantSession(
     private fun endForeground(success: Boolean) {
         if (!foregroundCycle) return
         foregroundCycle = false
+        val report = BarkaAssistantService.shouldReportForeground(foregroundToken)
         if (!BarkaAssistantService.finishForeground(foregroundToken)) return
         closeCommand()
+        if (!report) return
         appContext.sendBroadcast(Intent(BarkaAssistantService.ACTION_CYCLE_COMPLETED)
             .setPackage(appContext.packageName)
             .putExtra(BarkaAssistantService.EXTRA_CYCLE_SUCCEEDED, success))

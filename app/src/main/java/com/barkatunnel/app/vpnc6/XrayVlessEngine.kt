@@ -183,7 +183,7 @@ class XrayVlessEngine(
         val stream = JSONObject()
             .put("network", config.network)
             .put("security", config.security)
-            .put("wsSettings", wsSettings)
+        if (config.network == "ws") stream.put("wsSettings", wsSettings)
         if (!config.proxyHost.isNullOrBlank()) {
             stream.put("sockopt", JSONObject().put("dialerProxy", "front-proxy"))
         }
@@ -191,7 +191,7 @@ class XrayVlessEngine(
         if (config.security == "tls") {
             val tlsSettings = JSONObject()
                 .put("serverName", config.sni)
-                .put("alpn", JSONArray().put("http/1.1"))
+            if (config.network == "ws") tlsSettings.put("alpn", JSONArray().put("http/1.1"))
             config.verifyCertName?.let { tlsSettings.put("verifyPeerCertByName",it) }
             config.pinnedCertSha256?.let { tlsSettings.put("pinnedPeerCertSha256", it) }
             // Xray v26.3.27 refuse désormais allowInsecure=true depuis le 01/06/2026.

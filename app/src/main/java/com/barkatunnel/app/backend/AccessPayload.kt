@@ -10,13 +10,18 @@ internal object AccessPayload {
         if (body.opt("allowed") !is Boolean)
             throw BarkaBackendException("Réponse de contrôle d’accès invalide.")
         if (!body.getBoolean("allowed")) return 0L
-        if (body.optBoolean("unlimited", false)) return ConnectionTimeFormatter.UNLIMITED_SECONDS
+        if (body.has("unlimited") && body.opt("unlimited") !is Boolean)
+            throw BarkaBackendException("Statut d’accès invalide.")
+        if (body.opt("unlimited") == true) return ConnectionTimeFormatter.UNLIMITED_SECONDS
         val remaining = body.optLong("remaining_seconds", 0L)
-        if (remaining > 0L) return remaining
         val expires = runCatching { Instant.parse(body.getString("expires_at")).epochSecond }.getOrNull()
         val server = if (body.optLong("server_timestamp", -1L) >= 0L) body.getLong("server_timestamp")
             else runCatching { Instant.parse(body.getString("server_time")).epochSecond }.getOrNull()
-        if (expires != null && server != null && expires > server) return expires - server
+        val available = if (expires != null && server != null) {
+            val window = expires - server
+            if (remaining > 0L) minOf(remaining,window) else window
+        } else remaining
+        if (available in 1 until ConnectionTimeFormatter.UNLIMITED_SECONDS) return available
         // A malformed success must not erase a confirmed activation snapshot.
         throw BarkaBackendException("Durée d’accès non confirmée par le serveur. Actualisez votre accès.")
     }

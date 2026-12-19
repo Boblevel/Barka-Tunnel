@@ -14,6 +14,7 @@ data class NetworkOption(
             NetworkOption("orange_bf_v3", "ORANGE BF V3"),
             NetworkOption("telecel_bf", "UDP MONDIAL"),
             NetworkOption("moov_tiktok", "MOOV FORFAIT TIKTOK"),
+            NetworkOption("custom_vpn", "CUSTOM VPN"),
             NetworkOption("global_world", "GLOBAL MONDIAL")
         )
     }

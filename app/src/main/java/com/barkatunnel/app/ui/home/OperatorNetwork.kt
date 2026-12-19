@@ -14,6 +14,7 @@ data class OperatorNetwork(
             OperatorNetwork("orange_bf_v3", "ORANGE BF V3"),
             OperatorNetwork("telecel_bf", "UDP MONDIAL"),
             OperatorNetwork("moov_tiktok", "MOOV FORFAIT TIKTOK"),
+            OperatorNetwork("custom_vpn", "CUSTOM VPN"),
             OperatorNetwork("global_world", "GLOBAL MONDIAL")
         )
     }

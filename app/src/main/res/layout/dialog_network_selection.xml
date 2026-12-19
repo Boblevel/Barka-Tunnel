@@ -398,6 +398,39 @@
             android:src="@drawable/ic_selection_empty" android:importantForAccessibility="no" />
     </LinearLayout>
     <LinearLayout
+        android:id="@+id/optionCustom"
+        android:layout_width="match_parent"
+        android:layout_height="90dp"
+        android:layout_marginTop="12dp"
+        android:background="@drawable/bg_card_final"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="16dp">
+
+        <ImageView
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:contentDescription="Custom VPN"
+            android:padding="10dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_custom_vpn" />
+
+        <TextView
+            android:id="@+id/optionCustomName"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="12dp"
+            android:layout_weight="1"
+            android:text="CUSTOM VPN"
+            android:textColor="@color/barka_text"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <ImageView android:id="@+id/optionCustomCheck"
+            android:layout_width="38dp" android:layout_height="38dp" android:padding="3dp"
+            android:src="@drawable/ic_selection_empty" android:importantForAccessibility="no" />
+    </LinearLayout>
+    <LinearLayout
         android:id="@+id/optionGlobal"
         android:layout_width="match_parent"
         android:layout_height="90dp"

@@ -124,7 +124,7 @@ class IpSearchService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == STOP) { finishSearch(getString(R.string.ip_finder_stopped)); return START_NOT_STICKY }
         if (active) return START_NOT_STICKY
-        handler.removeCallbacks(stopAfterAlert)
+        handler.removeCallbacksAndMessages(null)
         criteria = IpFinderActivity.captureCriteria(this)
         active = true; foundIp = null; attempts = 0
         recoveryAttempts = 0; manualWatch = false; failures = 0; readyRetries = 0; waiting = false; cyclePending = false
@@ -154,8 +154,10 @@ class IpSearchService : Service() {
         if (!active) return
         // A live service may accept showSession without ever delivering onShow.
         // On a failed cycle try the visible activity before repeating the same route.
-        val fromScreen = (readyRetries == 2 || ((failures > 0 || !BarkaAssistantService.canIssueCommands()) && readyRetries == 0)) &&
-            BarkaAssistantService.requestForegroundSession(this)
+        val tryLocal = readyRetries == 2 || (failures == 1 && readyRetries == 0)
+        val fromScreen = (tryLocal || readyRetries == 4 ||
+            ((failures > 0 || !BarkaAssistantService.canIssueCommands()) && readyRetries == 0)) &&
+            BarkaAssistantService.requestForegroundSession(this, local = tryLocal)
         val direct = !fromScreen && BarkaAssistantService.requestAirplaneCycle(this)
         if (direct || fromScreen) {
             if (!direct) {

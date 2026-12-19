@@ -228,7 +228,10 @@ class BarkaVpnService : VpnService() {
                 intent.getStringExtra(EXTRA_PROTOCOL).orEmpty()
             ) ?: throw IllegalStateException("Protocole VPN C6 invalide.")
             val configJson = intent.getStringExtra(EXTRA_CONFIG_JSON).orEmpty()
-            val profileConfig = VpnProfileConfigParser.parse(protocol, configJson)
+            val profileConfig = if (protocol == VpnProfileProtocol.VLESS &&
+                intent.getStringExtra(EXTRA_PROFILE_ID) == com.barkatunnel.app.vpnprofile.CustomConfig.ID) {
+                VpnProfileConfigParser.parsePersonalVless(org.json.JSONObject(configJson))
+            } else VpnProfileConfigParser.parse(protocol, configJson)
             val profileName = intent.getStringExtra(EXTRA_PROFILE_NAME).orEmpty()
             AppLogStore.add(this, "Diagnostic VPN • profil ${protocol.name} chargé.")
 

@@ -247,9 +247,10 @@
   {
     "file": "services.py",
     "old": [
-      "            success = True\n            message = \"Abonnement activé avec succès.\"\n\n    access = access_state(device_id)"
+      "            )\n\n            success = True\n            message = \"Abonnement activé avec succès.\"\n\n    access = access_state(device_id)",
+      "            )\n\n            if not str(row[\"plan_id\"]).startswith(\"test_\"):\n                _prioritize_paid_code(cx,device_id,row[\"id\"],now)\n            success = True\n            message = \"Abonnement activé avec succès.\"\n\n    access = access_state(device_id)"
     ],
-    "new": "            if not str(row[\"plan_id\"]).startswith(\"test_\"):\n                _prioritize_paid_code(cx,device_id,row[\"id\"],now)\n            success = True\n            message = \"Abonnement activé avec succès.\"\n\n    access = access_state(device_id)"
+    "new": "            )\n\n            if not str(row[\"plan_id\"]).startswith(\"test_\"):\n                _prioritize_paid_code(cx,device_id,row[\"id\"],now)\n            success = True\n            message = \"Abonnement activé avec succès.\"\n\n        # An existing balance is never proof that this particular code was used.\n        if success and row is not None:\n            receipt = cx.execute(\"\"\"SELECT 1 FROM activation_codes WHERE id=? AND code_hash=?\n                AND status='redeemed' AND redeemed_device_id=? AND redeemed_at IS NOT NULL\n                AND deleted_at IS NULL AND (applied_until>? OR\n                (plan_id='unlimited' AND created_by_reseller_id IS NULL))\"\"\",\n                (row[\"id\"], hashed, device_id, now)).fetchone()\n            if not receipt:\n                raise RuntimeError(\"Activation non confirmée\")\n    access = access_state(device_id)"
   },
   {
     "file": "suggestions.py",
@@ -278,5 +279,104 @@
       "p.network_id==='global_world'?p.display_name.replace(' 🌍',''):p.display_name)+'</b>"
     ],
     "new": "p.network_id==='telecel_bf'?'UDP MONDIAL':p.network_id==='global_world'?p.display_name.replace(' 🌍',''):p.display_name)+'</b>"
+  },
+  {
+    "file": "services.py",
+    "old": [
+      "def access_state(device_id: str) -> dict:\n    ensure_device(device_id)\n    now = now_ts()\n    cx = connect()\n    try:\n        row = cx.execute("
+    ],
+    "new": "def access_state(device_id: str) -> dict:\n    ensure_device(device_id)\n    now = now_ts()\n    cx = connect()\n    try:\n        cx.execute(\"BEGIN\")  # One consistent snapshot for time, moderation and grants.\n        row = cx.execute("
+  },
+  {
+    "file": "services.py",
+    "old": [
+      "                message = \"Ce code a déjà été utilisé.\"\n        elif row[\"status\"] != \"issued\":\n            success = False"
+    ],
+    "new": "                message = \"Ce code a déjà été utilisé.\"\n        elif row[\"status\"] != \"issued\" or any(row[k] is not None for k in\n                (\"redeemed_device_id\", \"redeemed_at\", \"applied_from\", \"applied_until\")):\n            success = False"
+  },
+  {
+    "file": "suggestions.py",
+    "old": [
+      "router = APIRouter()\n\n\nclass SeasonChoice(BaseModel):"
+    ],
+    "new": "router = APIRouter()\n\n\n@router.delete(\"/v1/admin/announcements/{notice_id}\", dependencies=[Depends(require_admin)])\ndef withdraw_announcement(notice_id: int):\n    if not 0 < notice_id < 2**63:\n        raise HTTPException(422, \"Annonce invalide\")\n    with transaction() as cx:\n        # Expire it in the same feed used by older clients. Keep the request id\n        # until normal cleanup so a pending retry does not republish it.\n        cx.execute(\"UPDATE app_announcements SET created=0 WHERE id=?\", (notice_id,))\n    return {\"id\": notice_id, \"withdrawn\": True}\n\n\nclass SeasonChoice(BaseModel):"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "</style>"
+    ],
+    "new": "\n[data-page=\"suggestions\"] .card{padding:clamp(16px,3vw,28px)}\n[data-page=\"suggestions\"] details{margin:20px 0;padding:16px;background:#f4f8ff;border-radius:14px}\n[data-page=\"suggestions\"] summary{cursor:pointer;font-weight:650;color:#184b94}\n#suggestionList,#noticeList{display:grid;gap:16px;margin:18px 0}\n#suggestionList .audit-line,#noticeList article{padding:16px;border:1px solid #dce5f1;border-radius:16px;overflow-wrap:anywhere;background:white}\n#suggestionList p,#noticeList p{margin:12px 0;line-height:1.55;white-space:pre-wrap}\n#suggestionList .toolbar{margin:0;display:flex;flex-wrap:wrap;gap:10px}\n#suggestionList .toolbar button{flex:1 1 200px;white-space:normal}\n#suggestionList .small{color:#285692;font-weight:650}\n@media(max-width:600px){[data-page=\"suggestions\"] .mobile-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}}\n</style>"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "<div class=\"filterbar\"><input id=\"subscriptionSearch\""
+    ],
+    "new": "<div id=\"codeFreshness\" class=\"small\" role=\"status\"></div><div class=\"filterbar\"><input id=\"subscriptionSearch\""
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "<section class=\"page\" data-page=\"suggestions\"><section class=\"card\"><div id=\"videoSettings\"><fieldset id=\"videoControls\" disabled><div class=\"title\">Guides vidéo</div><fieldset><legend>Guide de l’application</legend><label class=\"switch\"><input type=\"radio\" name=\"guide_source\" value=\"mp4\" checked> MP4 du serveur</label><label class=\"switch\"><input type=\"radio\" name=\"guide_source\" value=\"youtube\"> YouTube</label><label for=\"videoGuide\">Lien YouTube</label><input id=\"videoGuide\" type=\"url\" maxlength=\"256\"></fieldset><fieldset><legend>Guide IP Finder</legend><label class=\"switch\"><input type=\"radio\" name=\"ip_finder_source\" value=\"mp4\" checked> MP4 du serveur</label><label class=\"switch\"><input type=\"radio\" name=\"ip_finder_source\" value=\"youtube\"> YouTube</label><label for=\"videoIp\">Lien YouTube</label><input id=\"videoIp\" type=\"url\" maxlength=\"256\"></fieldset><button type=\"button\" onclick=\"saveVideoGuides()\">ENREGISTRER LES VIDÉOS</button></fieldset></div><div id=\"videoGuideStatus\" role=\"status\"></div></section><section class=\"card\"><div class=\"row mobile-stack\"><div id=\"suggestionState\""
+    ],
+    "new": "<section class=\"page\" data-page=\"suggestions\"><section class=\"card\"><div class=\"row mobile-stack\"><div class=\"title\">Réception des messages</div></div><div class=\"row mobile-stack\"><div id=\"suggestionState\""
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "<div class=\"title\">Notifications aux utilisateurs</div>\n<p>Annonce publique pendant 7 jours. Réception à la prochaine synchronisation sur les appareils compatibles autorisés. Ne partagez aucune donnée privée.</p>\n<label for=\"noticeTitle\">"
+    ],
+    "new": "<div class=\"title\">Notifications aux utilisateurs</div>\n<p>Chaque annonce est proposée pendant 7 jours et affichée une fois par installation. Le retrait prend effet à la prochaine synchronisation des appareils compatibles. Ne partagez aucune donnée privée.</p>\n<label for=\"noticeTitle\">"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "<div id=\"noticeStatus\" role=\"status\" aria-live=\"polite\"></div></section>"
+    ],
+    "new": "<div id=\"noticeStatus\" role=\"status\" aria-live=\"polite\"></div>\n<h3>Annonces en cours</h3><div id=\"noticeList\" aria-live=\"polite\"></div></section>"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "if(name==='suggestions'){loadSuggestions(0);loadVideoGuides()};if(name==='codes'&&TOKEN)loadCodes().catch(()=>{});if(name==='pricing')",
+      "if(name==='suggestions'){loadSuggestions(0);loadVideoGuides()};if(name==='pricing')"
+    ],
+    "new": "if(name==='suggestions'){loadSuggestions(0)};if(name==='update'&&TOKEN)loadNotices();if(['subscriptions','codes','redeem'].includes(name)&&TOKEN)loadCodes().catch(codeRefreshError);if(name==='pricing')"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "async function refreshAll(){try{await Promise.all([loadStats(),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}\nconst guideFields={guide:'videoGuide',ip_finder:'videoIp'};\nlet videoDirty=false,videoSaving=false,videoRequest=0;\n$('videoControls').addEventListener('input',()=>{videoDirty=true});\nfunction displayVideoSettings(data){\n  for(const [key,id] of Object.entries(guideFields)){\n    $(id).value=data[key]||'';\n    const mode=data[key+'_source']==='youtube'?'youtube':'mp4';\n    document.querySelector('input[name=\"'+key+'_source\"][value=\"'+mode+'\"]').checked=true;\n  }\n}\nasync function loadVideoGuides(){\n  if(videoDirty||videoSaving)return;\n  const request=++videoRequest;\n  try{\n    const data=await api('/v1/video-guides');\n    if(request!==videoRequest||videoDirty||videoSaving)return;\n    displayVideoSettings(data);$('videoControls').disabled=false;\n  }catch(e){if(request===videoRequest)$('videoGuideStatus').textContent=e.message}\n}\nasync function saveVideoGuides(){\n  if(videoSaving||$('videoControls').disabled)return;\n  const body={};\n  for(const [key,id] of Object.entries(guideFields)){\n    body[key]=$(id).value.trim();\n    body[key+'_source']=document.querySelector('input[name=\"'+key+'_source\"]:checked').value;\n    if(body[key+'_source']==='youtube'&&!body[key]){\n      $('videoGuideStatus').textContent='Renseignez le lien YouTube de cette rubrique.';$(id).focus();return;\n    }\n  }\n  videoSaving=true;++videoRequest;$('videoControls').disabled=true;\n  try{\n    const data=await api('/v1/admin/video-guides',{method:'PUT',body:JSON.stringify(body)});\n    displayVideoSettings(data);videoDirty=false;$('videoGuideStatus').textContent='Sources vidéo enregistrées.';\n  }catch(e){$('videoGuideStatus').textContent=e.message}\n  finally{videoSaving=false;$('videoControls').disabled=false}\n}\nasync function loadSupport()"
+    ],
+    "new": "async function refreshAll(){try{await Promise.all([loadStats(),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}\nasync function loadSupport()"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "function scheduleRedeemRefresh(){\n  clearTimeout(redeemExpiryTimer);\n  if(!TOKEN||document.hidden||!document.querySelector('.page.active[data-page=\"codes\"]'))return;\n  const now=Date.now();\n  const times=latestRedeems.filter(c=>c.status==='active'&&!c.all_users_finished).map(c=>Date.parse(c.last_expires_at)).filter(t=>Number.isFinite(t)&&t>now);\n  const next=times.reduce((a,b)=>Math.min(a,b),Infinity);\n  if(next-now<=60000)redeemExpiryTimer=setTimeout(()=>loadCodes().catch(()=>{}),next-now+150);\n}\nasync function loadCodes(){const results=await Promise.all([loadAllCodes('/v1/admin/codes'),loadAllCodes('/v1/admin/redeem-codes')]);latestCodes=results[0];latestRedeems=results[1];renderAccessLists();scheduleRedeemRefresh()}\nfunction formatDate(v)"
+    ],
+    "new": "function scheduleRedeemRefresh(){\n  clearTimeout(redeemExpiryTimer);\n  if(!TOKEN||document.hidden||!document.querySelector('.page.active[data-page=\"codes\"]'))return;\n  const now=Date.now();\n  const times=latestRedeems.filter(c=>c.status==='active'&&!c.all_users_finished).map(c=>Date.parse(c.last_expires_at)).filter(t=>Number.isFinite(t)&&t>now);\n  const next=times.reduce((a,b)=>Math.min(a,b),Infinity);\n  if(next-now<=60000)redeemExpiryTimer=setTimeout(()=>loadCodes().catch(()=>{}),next-now+150);\n}\nlet codeRead=0;\nfunction codeRefreshError(){if($('codeFreshness'))$('codeFreshness').textContent='Synchronisation impossible. Statuts à confirmer.'}\ndocument.addEventListener('visibilitychange',()=>{\n if(!document.hidden&&TOKEN&&['subscriptions','codes','redeem'].includes(document.querySelector('.page.active')?.dataset.page))loadCodes().catch(codeRefreshError)\n});\nasync function loadCodes(){const seq=++codeRead;const results=await Promise.all([loadAllCodes('/v1/admin/codes'),loadAllCodes('/v1/admin/redeem-codes')]);if(seq!==codeRead)return;\nif($('codeFreshness'))$('codeFreshness').textContent='Vérifié à '+new Date().toLocaleTimeString('fr-FR');\nlatestCodes=results[0];latestRedeems=results[1];renderAccessLists();scheduleRedeemRefresh()}\nfunction formatDate(v)"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "async function loadUpdate(){void loadShareUrl();const u=await api('/v1/admin/app-update');"
+    ],
+    "new": "async function loadUpdate(){void loadNotices();void loadShareUrl();const u=await api('/v1/admin/app-update');"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "let pendingNotice;"
+    ],
+    "new": "let noticeRead=0;\nasync function loadNotices(){\n const seq=++noticeRead,list=$('noticeList');\n try{\n  const data=await api('/v1/announcements');\n  if(seq!==noticeRead)return;\n  list.replaceChildren();\n  if(!data.messages.length)list.textContent='Aucune annonce en cours.';\n  for(const item of data.messages.slice().reverse()){\n   const card=document.createElement('article'),title=document.createElement('strong'),body=document.createElement('p'),button=document.createElement('button');\n   title.textContent=item.title;body.textContent=item.message;\n   button.type='button';button.className='danger';button.textContent='RETIRER';\n   button.onclick=async()=>{\n    if(!confirm('Retirer cette annonce des appareils à leur prochaine synchronisation ?'))return;\n    button.disabled=true;\n    try{\n     await api('/v1/admin/announcements/'+item.id,{method:'DELETE'});\n     $('noticeStatus').textContent='Annonce retirée.';\n     await loadNotices();\n    }catch(e){button.disabled=false;$('noticeStatus').textContent=e.message}\n   };\n   card.append(title,body,button);list.appendChild(card);\n  }\n }catch(e){if(seq===noticeRead)list.textContent='Chargement des annonces impossible.'}\n}\nlet pendingNotice;"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "   t.value=m.value='';pendingNotice=null;\n }catch{info.textContent="
+    ],
+    "new": "   t.value=m.value='';pendingNotice=null;void loadNotices();\n }catch{info.textContent="
   }
 ]

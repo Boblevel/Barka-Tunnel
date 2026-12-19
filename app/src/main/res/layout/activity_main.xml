@@ -46,6 +46,15 @@
                 app:autoSizeTextType="uniform" />
         </LinearLayout>
 
+        <ImageButton
+            android:id="@+id/buttonCustomTransfer"
+            android:layout_width="44dp"
+            android:layout_height="@dimen/home_header_action_height"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Importer ou exporter un profil CUSTOM VPN"
+            android:src="@drawable/ic_copy_journal"
+            android:tint="#1266DF" />
+
         <LinearLayout
             android:id="@+id/buttonFreeTrial"
             android:visibility="gone"

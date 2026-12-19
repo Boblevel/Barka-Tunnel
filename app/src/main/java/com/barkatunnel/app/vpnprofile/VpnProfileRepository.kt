@@ -118,6 +118,12 @@ class VpnProfileRepository(
     }
 
     fun loadForConnection(networkId: String): VpnProfile {
+        if (networkId == CustomConfig.ID) {
+            return runCatching {
+                val local = requireNotNull(secureStore.load(networkId))
+                CustomConfig.create(local.protocol, CustomConfig.editable(local))
+            }.getOrElse { throw BarkaBackendException("Configure ton profil CUSTOM VPN.") }
+        }
         if (secureStore.isMaintenance(networkId)) {
             throw BarkaBackendException("Réseau en maintenance. Réessaie plus tard.")
         }

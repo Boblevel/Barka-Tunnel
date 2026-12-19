@@ -15,6 +15,17 @@ from .security import require_admin
 router = APIRouter()
 
 
+@router.delete("/v1/admin/announcements/{notice_id}", dependencies=[Depends(require_admin)])
+def withdraw_announcement(notice_id: int):
+    if not 0 < notice_id < 2**63:
+        raise HTTPException(422, "Annonce invalide")
+    with transaction() as cx:
+        # Expire it in the same feed used by older clients. Keep the request id
+        # until normal cleanup so a pending retry does not republish it.
+        cx.execute("UPDATE app_announcements SET created=0 WHERE id=?", (notice_id,))
+    return {"id": notice_id, "withdrawn": True}
+
+
 class SeasonChoice(BaseModel):
     theme: Literal["off","christmas","ramadan"]
 

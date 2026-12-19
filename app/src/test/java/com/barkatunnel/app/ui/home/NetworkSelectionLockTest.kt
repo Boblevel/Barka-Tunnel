@@ -59,6 +59,9 @@ class NetworkSelectionLockTest {
         val tiktok=dialog.findViewById<View>(R.id.optionTiktok)
         val rows=telecel.parent as android.view.ViewGroup
         assertSame(rows,tiktok.parent)
+        val custom = dialog.findViewById<View>(R.id.optionCustom)
+        assertEquals(rows.indexOfChild(tiktok)+1,rows.indexOfChild(custom))
+        assertEquals(rows.indexOfChild(custom)+1,rows.indexOfChild(dialog.findViewById<View>(R.id.optionGlobal)))
         assertEquals(rows.indexOfChild(telecel)+1,rows.indexOfChild(tiktok))
         val ids=NetworkOption.ALL.map { it.id }
         assertEquals(ids.indexOf("telecel_bf")+1,ids.indexOf("moov_tiktok"))

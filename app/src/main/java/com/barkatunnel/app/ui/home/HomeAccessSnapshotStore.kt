@@ -59,7 +59,8 @@ object HomeAccessSnapshotStore {
                 (bootCount >= 0 && prefs.getInt("saved_boot", -2) == bootCount))
         val remaining = if (prefs.getBoolean("unlimited", false)) ConnectionTimeFormatter.UNLIMITED_SECONDS
             else if (sameBoot) (prefs.getLong("remaining_seconds", 0L) - elapsed / 1000L).coerceAtLeast(0L)
-            else ((expiry - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L)
+            else minOf(prefs.getLong("remaining_seconds", 0L),
+                ((expiry - System.currentTimeMillis()) / 1000L).coerceAtLeast(0L))
         if (remaining <= 0L) {
             prefs.edit().clear().commit()
             return null

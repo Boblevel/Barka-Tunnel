@@ -5,4 +5,4 @@
     android:settingsActivity="com.barkatunnel.app.ipfinder.IpFinderActivity"
     android:supportsAssist="true"
     android:supportsLaunchVoiceAssistFromKeyguard="false"
-    android:supportsLocalInteraction="false" />
+    android:supportsLocalInteraction="true" />

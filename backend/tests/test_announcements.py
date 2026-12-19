@@ -23,3 +23,19 @@ def test_announcements(env):
         with db.transaction() as cx:
             cx.execute('UPDATE app_announcements SET created=0')
         assert c.get(public).json()['messages'] == []
+
+
+def test_withdraw_one_announcement_requires_admin_and_does_not_realert(env):
+    *_, main, _ = env
+    path = '/v1/admin/announcements'
+    data = dict(request_id=uuid.uuid4().hex, title='Infos', message='Bonjour')
+    with client_for(main) as c:
+        first = c.post(path, json=data).json()
+        other = c.post(path, json=dict(data, request_id=uuid.uuid4().hex)).json()
+        url = path + '/' + str(first['id'])
+        assert c.delete(url, headers={'X-Admin-Token':'wrong'}).status_code == 401
+        assert len(c.get('/v1/announcements').json()['messages']) == 2
+        assert c.delete(url).json()['withdrawn']
+        assert c.delete(url).status_code == 200
+        assert c.post(path, json=data).json() == first
+        assert [m['id'] for m in c.get('/v1/announcements').json()['messages']] == [other['id']]
