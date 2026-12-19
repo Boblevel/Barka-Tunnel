@@ -30,13 +30,16 @@ class VpnShareProxy(private val address: InetAddress, private val socksPort: Int
             ?.firstOrNull { it.address == address }?.networkPrefixLength?.toInt()
             ?: error("Missing local network")
         require(address is Inet4Address && prefix in 1..32)
+        listen { peer -> localPeer(address, peer, prefix) }
+    }
+    private fun listen(acceptPeer: (InetAddress) -> Boolean) {
         listener.reuseAddress = true
         listener.bind(InetSocketAddress(address, 8080), 8)
         Thread({
             try {
                 while (!closed) {
                     val client = listener.accept()
-                    if (closed || !vpnAlive() || !localPeer(address, client.inetAddress, prefix) || !permits.tryAcquire()) {
+                    if (closed || !vpnAlive() || !acceptPeer(client.inetAddress) || !permits.tryAcquire()) {
                         client.close(); continue
                     }
                     sockets.add(client)

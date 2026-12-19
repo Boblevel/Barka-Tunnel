@@ -4,39 +4,63 @@ import java.net.*
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
-import org.junit.Assume.assumeNotNull
 import org.junit.Test
 
 class VpnShareProxyTest {
-    private fun lan(): InetAddress {
-        val address = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
-            .firstOrNull { it is Inet4Address && it.isSiteLocalAddress && !it.isLoopbackAddress }
-        assumeNotNull(address)
-        return address!!
+    private val loopback = InetAddress.getByName("127.0.0.1")
+
+    // Exercise the actual listener without opening an unauthenticated proxy on a CI network.
+    // Only the test maps the local socket to a simulated private subnet.
+    private fun listenLocally(proxy: VpnShareProxy, clientIp: String = "192.168.43.2") {
+        val local = InetAddress.getByName("192.168.43.1")
+        val peer = InetAddress.getByName(clientIp)
+        val allow: (InetAddress) -> Boolean = { it == loopback && VpnShareProxy.localPeer(local, peer, 24) }
+        val listen = VpnShareProxy::class.java.getDeclaredMethod("listen", Function1::class.java)
+        listen.isAccessible = true
+        try { listen.invoke(proxy, allow) }
+        catch (e: java.lang.reflect.InvocationTargetException) { throw e.targetException }
     }
     private fun header(socket: Socket): String {
         val bytes = java.io.ByteArrayOutputStream(); var end = 0
         while (end != 0x0d0a0d0a) {
-            val b = socket.getInputStream().read(); check(b >= 0)
+            val b = socket.getInputStream().read()
+            check(b >= 0) { "Proxy closed before the complete HTTP header (${bytes.size()} bytes)" }
             bytes.write(b); end = (end shl 8) or b; check(bytes.size() < 16384)
         }
         return bytes.toString("ISO-8859-1")
     }
     @Test fun occupiedPortDoesNotChooseAnotherPort() {
-        val address = lan()
-        ServerSocket(8080, 1, address).use {
-            VpnShareProxy(address, 1) { true }.use { proxy ->
-                try { proxy.start(); fail("Port already used") } catch (_: BindException) {}
+        val lan = NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
+            .firstOrNull { it is Inet4Address && it.isSiteLocalAddress && !it.isLoopbackAddress }
+        for (address in listOfNotNull(loopback, lan)) {
+            ServerSocket().use { busy ->
+                busy.reuseAddress = true
+                busy.bind(InetSocketAddress(address, 8080))
+                VpnShareProxy(address, 1) { true }.use { proxy ->
+                    assertThrows(BindException::class.java) {
+                        if (address == loopback) listenLocally(proxy) else proxy.start()
+                    }
+                }
+            }
+        }
+    }
+    @Test fun listenerRejectsClientsOutsideSharingSubnet() {
+        VpnShareProxy(loopback, 1) { true }.use { proxy ->
+            listenLocally(proxy, "192.168.44.2")
+            Socket(Proxy.NO_PROXY).use { client ->
+                client.connect(InetSocketAddress(loopback, 8080), 4000)
+                client.soTimeout = 4000
+                assertEquals(-1, client.getInputStream().read())
             }
         }
     }
     @Test fun passwordFreeConnectRelaysThroughSocksWithoutLocalDns() {
-        exerciseRelay(lan(), true)
+        exerciseRelay(loopback, true)
     }
     @Test fun passwordFreeHandlerOnLoopback() {
-        exerciseRelay(InetAddress.getByName("127.0.0.1"), false)
+        exerciseRelay(loopback, false)
     }
-    private fun exerciseRelay(address: InetAddress, bindLan: Boolean) {
+    private fun exerciseRelay(address: InetAddress, useListener: Boolean) {
         val executor = Executors.newFixedThreadPool(2)
         try {
             ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { socks ->
@@ -58,8 +82,8 @@ class VpnShareProxyTest {
                     }
                 }
                 VpnShareProxy(address, socks.localPort) { true }.use { proxy ->
-                    val port = if (bindLan) {
-                        proxy.start(); assertEquals(8080, proxy.port); proxy.port
+                    val port = if (useListener) {
+                        listenLocally(proxy); assertEquals(8080, proxy.port); proxy.port
                     } else {
                         val local = ServerSocket(0, 1, address)
                         local.soTimeout = 4000
@@ -74,7 +98,8 @@ class VpnShareProxyTest {
                         }
                         local.localPort
                     }
-                    Socket(address, port).use { client ->
+                    Socket(Proxy.NO_PROXY).use { client ->
+                        client.connect(InetSocketAddress(address, port), 4000)
                         client.soTimeout = 4000
                         client.getOutputStream().write(("CONNECT does-not-exist.invalid:443 HTTP/1.1"+
                             "\r\n\r\n").toByteArray())
