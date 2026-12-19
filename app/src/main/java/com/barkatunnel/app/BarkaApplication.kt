@@ -30,6 +30,7 @@ class BarkaApplication : Application() {
         }
         registerActivityLifecycleCallbacks(com.barkatunnel.app.ui.BrandTheme)
         registerActivityLifecycleCallbacks(PressFeedback)
+        registerActivityLifecycleCallbacks(com.barkatunnel.app.ui.WinterDecor())
         registerActivityLifecycleCallbacks(com.barkatunnel.app.moderation.ModerationGuard)
         applySavedLanguage()
         applySavedTheme()

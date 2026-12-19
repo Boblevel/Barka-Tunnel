@@ -87,7 +87,7 @@ def test_real_local_tls_and_banner(tmp_path,monkeypatch):
     from app import vpn_drafts as api
     cert, key = tmp_path/"server.pem", tmp_path/"key.pem"
     subprocess.run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","1",
-                    "-subj","/CN=ssh.example.org","-addext","subjectAltName=DNS:ssh.example.org,DNS:edge.example.net",
+                    "-subj","/CN=ssh.example.org","-addext","subjectAltName=DNS:ssh.example.org,DNS:edge.example.net,DNS:*.vpn.example.org",
                     "-keyout",str(key),"-out",str(cert)],check=True,capture_output=True)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(cert,key)
@@ -113,6 +113,11 @@ def test_real_local_tls_and_banner(tmp_path,monkeypatch):
                 await api.refresh_tls_pin(dict(cfg,tls_cert_sha256="ab"*32))
             monkeypatch.setenv("SSL_CERT_FILE",str(cert))
             assert await api.fetch_tls_cert_sha256(target.host,target.port)==digest
+            for name in ("video.vpn.example.org","direct.vpn.example.org"):
+                assert await api.fetch_tls_cert_sha256(target.host,target.port,name)==digest
+            for name in ("vpn.example.org","x.y.vpn.example.org","video.example.org"):
+                with pytest.raises(ssl.SSLCertVerificationError):
+                    await api.fetch_tls_cert_sha256(target.host,target.port,name)
             alias = target.model_copy(update={"sni":"edge.example.net"})
             assert (await api._probe_ssh_tls(alias))["tls_cert_sha256"] == digest
             with pytest.raises(ssl.SSLCertVerificationError):

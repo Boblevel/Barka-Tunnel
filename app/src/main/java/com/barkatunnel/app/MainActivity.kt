@@ -670,7 +670,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        mainHandler.removeCallbacks(seasonPoll)
         mainHandler.removeCallbacks(retryAccess)
         homePageResumed = false
         if (::timerController.isInitialized) timerController.stop()
@@ -683,7 +682,6 @@ class MainActivity : AppCompatActivity() {
 
     private var decoration: android.graphics.drawable.Drawable? = null
     private var displayedSeason = ""
-    private var seasonLoading = false
     private fun showSeason(theme: String) {
         if (!::powerButton.isInitialized || displayedSeason == theme) return
         displayedSeason = theme
@@ -712,32 +710,11 @@ class MainActivity : AppCompatActivity() {
         val top = powerButton.top + diameter * (if (hat) -10 else 2) / 100
         badge.setBounds(left, top, left + width, top + width * 4 / 5)
     }
-    private val seasonPoll = object : Runnable {
-        override fun run() {
-            if (!homePageResumed || isDestroyed || isFinishing) return
-            mainHandler.postDelayed(this, 120_000L)
-            if (seasonLoading) return
-            seasonLoading = true
-            val prefs = getSharedPreferences("home_art", MODE_PRIVATE)
-            showSeason(prefs.getString("theme", "off") ?: "off")
-            Thread {
-                val value = runCatching { com.barkatunnel.app.backend.BarkaBackendClient(applicationContext).seasonalTheme() }.getOrNull()
-                runOnUiThread {
-                    seasonLoading = false
-                    if (!isDestroyed && !isFinishing && value != null) {
-                        prefs.edit().putString("theme",value).apply()
-                        showSeason(value)
-                    }
-                }
-            }.start()
-        }
-    }
+    internal fun renderSeason(theme: String) = showSeason(theme)
 
     override fun onResume() {
         super.onResume()
         homePageResumed = true
-        mainHandler.removeCallbacks(seasonPoll)
-        mainHandler.post(seasonPoll)
         accessRetries = 0
         if (::timerController.isInitialized) timerController.start()
         vpnStateReconciliationActive = true

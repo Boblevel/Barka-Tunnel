@@ -100,13 +100,28 @@ with sync_playwright() as pw:
    service.evaluate(save)
    assert not drafts and not pin.input_value()
    pin.fill('b'*64)
+   warnings=[]
+   def decline_change(dialog):
+    warnings.append(dialog.message)
+    dialog.dismiss()
+   page.once('dialog',decline_change)
    service.evaluate(save)
+   assert len(warnings)==1 and 'a'*64 in warnings[0] and 'b'*64 in warnings[0]
    assert not drafts and pin.input_value()=='b'*64
    pin.fill('')
    page.once('dialog',lambda dialog:dialog.accept())
    service.evaluate(save)
    assert len(drafts)==1 and drafts[0]['profile']['config']['tls_cert_sha256']=='a'*64
    assert requests[-1]==dict(host='test.invalid',port=8443,sni='test.invalid')
+   pin.fill('b'*64)
+   sni.fill('video.vpn.example.org')
+   page.once('dialog',lambda dialog:dialog.accept())
+   service.evaluate(save)
+   assert len(drafts)==2 and drafts[-1]['profile']['config']['tls_cert_sha256']=='a'*64
+   assert drafts[-1]['profile']['config']['sni']=='video.vpn.example.org'
+   sni.fill('direct.vpn.example.org')
+   service.evaluate(save)
+   assert len(drafts)==3 and drafts[-1]['profile']['config']['sni']=='direct.vpn.example.org'
   page.locator('#services .service:visible .priority').fill('7')
   page.locator('#serviceBack').click()
   page.locator('#serviceIndex button').first.click()

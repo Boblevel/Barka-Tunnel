@@ -424,7 +424,7 @@ function addSshTlsCheck(el,box){
  button.type='button';button.className='ssh-tls-check';button.textContent='Tester TLS et SSH';
  result.className='small ssh-tls-result';result.setAttribute('role','status');
  result.style.cssText='white-space:pre-line;overflow-wrap:anywhere;min-width:0;user-select:text';
- const initial='Test sans identifiants SSH. Le serveur TLS indique où se connecter. Le SNI peut avoir une autre IP si le certificat présenté couvre ce nom. Pour un certificat autosigné, ajoutez son certificat public dans tls_self_signed_pem et son empreinte vérifiée séparément. Ne collez jamais de clé privée.';
+ const initial='Test sans identifiants SSH. Le serveur TLS indique où se connecter. Le certificat doit couvrir le SNI. Pour *.vpn.example.org, saisissez video.vpn.example.org sans astérisque. Enregistrer teste TLS et SSH puis propose l’empreinte. Pour un certificat autosigné, ajoutez son certificat public dans tls_self_signed_pem et son empreinte vérifiée séparément. Ne collez jamais de clé privée.';
  const input=k=>box.querySelector('[data-config-key="'+k+'"]');
  const field=k=>input(k).value.trim();
  const action=(name,text,run)=>{
@@ -498,9 +498,10 @@ function addSshTlsCheck(el,box){
   const candidate=await test(false);
   if(!candidate||!button.isConnected)return false;
   const old=field('tls_cert_sha256').replace(/^sha-?256\s+fingerprint\s*=\s*/i,'').replaceAll(':','').toLowerCase();
-  if(old&&old!==candidate)return false;
-  if(!confirm('Vérifiez cette empreinte avec votre VPS avant de l’approuver pour '+field('host')+':'+field('port')+' • '+field('sni')+'\n'+candidate))return false;
-  if(!old)fill('tls_cert_sha256',candidate);
+  if(old===candidate)return true;
+  const warning=old?'Certificat différent. Remplacer l’empreinte de ce brouillon ?\nAncienne empreinte\n'+old+'\n':'';
+  if(!confirm(warning+'Comparez avec votre VPS avant d’approuver pour '+field('host')+':'+field('port')+' • '+field('sni')+'\nNouvelle empreinte\n'+candidate))return false;
+  fill('tls_cert_sha256',candidate);
   return true;
  };
  button.onclick=()=>test(false);
