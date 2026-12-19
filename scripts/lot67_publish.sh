@@ -22,6 +22,11 @@ opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$priv
 host="$BARKA_VPS_USER@$BARKA_VPS_HOST"
 remote="$(ssh "${opts[@]}" -p "$port" "$host" 'umask 077; mktemp -d /tmp/barka-apk-lot67.XXXXXXXX')"
 [[ "$remote" =~ ^/tmp/barka-apk-lot67\.[A-Za-z0-9]{8}$ ]]
+cleanup_upload() {
+  ssh "${opts[@]}" -p "$port" "$host" "rm -f '$remote/lot67_install_backend.py' '$remote/lot67_backend_patch.json' '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk'; rmdir '$remote'" || true
+  rm -rf -- "$private"
+}
+trap cleanup_upload EXIT
 scp "${opts[@]}" -P "$port" BarkaTunnel-release.apk scripts/lot49_install_apk.py scripts/lot67_install_backend.py scripts/lot67_backend_patch.json "$host:$remote/"
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot67_install_backend.py' '$remote/lot67_backend_patch.json'"
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk' '$expected'"
@@ -62,7 +67,6 @@ if [[ "$verified" != true ]]; then
   echo 'Erreur : vérification publique incomplète après six tentatives. APK déjà publié ; intégrité publique non confirmée.' >&2
   exit 1
 fi
-ssh "${opts[@]}" -p "$port" "$host" "rm -f '$remote/lot67_install_backend.py' '$remote/lot67_backend_patch.json' '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk'; rmdir '$remote'" || true
 printf 'APK publié et téléchargement public vérifié : %s\nSHA256=%s\n' "$url" "$expected"
 printf '%s\n' "$url" > BarkaTunnel-VPS.txt
 printf '%s\n' "$GITHUB_SHA" >> BarkaTunnel-VPS.txt

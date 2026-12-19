@@ -61,9 +61,56 @@ class DeploymentTest(unittest.TestCase):
             root=Path(d)/'backend';root.mkdir();self.fixture(root)
             before={p:p.read_bytes() for p in root.rglob('*') if p.is_file()}
             hashes={n:hashlib.sha256((root/'app'/n).read_bytes()).hexdigest() for n in deploy.FILES}
-            def run(*args,**kwargs):return json.dumps(hashes) if args[:2]==('docker','exec') and 'hashlib' in args[-1] else '[]'
+            import sqlite3
+            data=root/'data'
+            data.mkdir()
+            db=sqlite3.connect(data/'barka.db')
+            self.addCleanup(db.close)
+            db.execute('PRAGMA journal_mode=WAL')
+            db.execute('CREATE TABLE devices(device_id TEXT)')
+            db.execute("INSERT INTO devices VALUES ('fixture')")
+            db.commit()
+            def run(*args,**kwargs):
+                if args[:2]==('docker','inspect'):return str(data)
+                if args[:2]==('docker','exec'):
+                    return json.dumps(hashes) if 'hashlib' in args[-1] else '/app/data/barka.db'
+                return '[]'
             with patch.object(deploy,'run',side_effect=run),patch.object(deploy,'restart',side_effect=RuntimeError('test health failure')):
                 with self.assertRaises(RuntimeError):deploy.install(ROOT/'scripts/lot67_backend_patch.json',root)
             self.assertTrue(all(p.read_bytes()==s for p,s in before.items()))
+
+            snapshot,=list(root.parent.glob('backups/*/database.sqlite3'))
+            self.assertEqual(snapshot.stat().st_mode & 0o777,0o600)
+            copy=sqlite3.connect(snapshot)
+            self.addCleanup(copy.close)
+            self.assertEqual(copy.execute('SELECT * FROM devices').fetchall(),[('fixture',)])
+            self.assertEqual(db.execute('SELECT * FROM devices').fetchall(),[('fixture',)])
+
+    def test_deployed_youtube_and_timerless_layout(self):
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d);self.fixture(root)
+            name='admin_panel.py'
+            s=(ROOT/'backend/app'/name).read_text()
+            for change in reversed(PATCHES):
+                if change['file']==name:
+                    old=change['old'][0]
+                    if any(key in change['new'] for key in ('Réception des messages','async function refreshAll(initialStats)','let redeemExpiryTimer;')):
+                        old=next(v for v in change['old'] if ('Guides vidéo YouTube' in v or
+                            'async function loadVideoGuides(){try' in v or v.startswith('async function loadCodes(){')))
+                    s=s.replace(change['new'],old,1)
+            self.assertIn('Guides vidéo YouTube',s)
+            self.assertNotIn('redeemExpiryTimer',s)
+            (root/'app'/name).write_text(s)
+            expected=(ROOT/'backend/app'/name).read_text()
+            result=deploy.merge(root,PATCHES)
+            self.assertEqual(result[name],expected)
+            for key,source in result.items():(root/'app'/key).write_text(source)
+            self.assertEqual(deploy.merge(root,PATCHES),result)
+
+    def test_unmounted_database_fails_closed(self):
+        with tempfile.TemporaryDirectory() as d:
+            with patch.object(deploy,'run',side_effect=['','/app/data/barka.db']):
+                with self.assertRaises(ValueError):deploy.backup_db(Path(d),Path(d))
+            self.assertFalse(list(Path(d).iterdir()))
 
 if __name__=='__main__':unittest.main()

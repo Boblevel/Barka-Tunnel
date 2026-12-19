@@ -168,7 +168,7 @@ function showPage(name,btn){$('seasonButton').style.display=name==='dashboard'?'
 function toast(msg){const el=$('toast');if(!el)return;el.textContent=msg;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),2200)}
 function esc(v){return String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 async function api(path,opt={}){const headers={'Accept':'application/json','X-Admin-Token':TOKEN,...(opt.headers||{})};if(opt.body)headers['Content-Type']='application/json';const r=await fetch(path,{...opt,headers,cache:'no-store'});let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.detail||('HTTP '+r.status));return data}
-async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);TOKEN=$('adminToken').value.trim();if(!TOKEN)return;loginBusy=true;try{await api('/v1/admin/stats');sessionStorage.setItem('barkaAdminToken',TOKEN);$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');await refreshAll()}catch(e){$('loginStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>';TOKEN=''}finally{loginBusy=false}}
+async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);TOKEN=$('adminToken').value.trim();if(!TOKEN)return;loginBusy=true;try{const initialStats=await api('/v1/admin/stats');sessionStorage.setItem('barkaAdminToken',TOKEN);$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');await refreshAll(initialStats)}catch(e){$('loginStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>';TOKEN=''}finally{loginBusy=false}}
 function logout(){clearPanelView();sessionStorage.removeItem('barkaAdminToken');TOKEN='';location.reload()}
 let dashboardRefreshing=false;
 async function refreshPage(){
@@ -189,7 +189,7 @@ async function refreshPage(){
   toast('Actualisation en cours…');
   window.location.reload();
 }
-async function refreshAll(){try{await Promise.all([loadStats(),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}
+async function refreshAll(initialStats){try{await Promise.all([loadStats(initialStats),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}
 async function loadSupport(){const d=await api('/v1/support/config');if(!$('supportNumber').dataset.dirty)$('supportNumber').value=d.whatsapp_number}
 async function saveSupport(){const number=$('supportNumber').value.trim();if(!/^[1-9][0-9]{7,14}$/.test(number)){$('supportStatus').textContent='Numéro international invalide.';return}try{await api('/v1/admin/support/config',{method:'PUT',body:JSON.stringify({whatsapp_number:number})});delete $('supportNumber').dataset.dirty;$('supportStatus').textContent='Support enregistré.'}catch(e){$('supportStatus').textContent=e.message}}
 async function openResellerPanel(id){const tab=window.open('about:blank','_blank');if(!tab){alert('Autorisez cette fenêtre pour ouvrir le panel.');return}tab.sessionStorage.clear();tab.opener=null;try{const d=await api('/v1/admin/resellers/'+id+'/session',{method:'POST'});if(tab.closed)return;tab.sessionStorage.setItem('barka_reseller_token',d.token);tab.location.replace('/reseller')}catch(e){tab.close();alert(e.message)}}
@@ -225,12 +225,12 @@ async function refreshSuggestionBadge(){const request=++suggestionBadgeRequest;c
 async function resetSuggestions(){if(!confirm('Supprimer définitivement toutes les suggestions et remettre leur compteur à zéro ?'))return;$('suggestionReset').disabled=true;++suggestionRequest;try{await api('/v1/admin/suggestions/reset',{method:'POST',body:JSON.stringify({confirmation:'SUPPRIMER'})});await loadSuggestions(0);await refreshSuggestionBadge();toast('Suggestions réinitialisées')}catch(e){alert(e.message)}finally{$('suggestionReset').disabled=false}}
 async function toggleSuggestions(){const enabled=!suggestionsEnabled;$('suggestionToggle').disabled=true;try{const d=await api('/v1/admin/suggestions/config',{method:'PUT',body:JSON.stringify({enabled})});renderSuggestionSwitch(d.enabled);toast(d.enabled?'Suggestions ouvertes':'Suggestions fermées')}catch(e){alert(e.message)}finally{$('suggestionToggle').disabled=false}}
 let statsRequest=0;
-async function loadStats(){
+async function loadStats(initialStats){
   const request=++statsRequest;
   $('stats').setAttribute('aria-busy','true');
   $('statsLoading').textContent='Actualisation en cours…';
   try{
-    const s=await api('/v1/admin/stats');
+    const s=initialStats??await api('/v1/admin/stats');
     if(request!==statsRequest)return;
     const online=Object.prototype.hasOwnProperty.call(s,'vpn_online');
     const items=[['Utilisateurs uniques',s.devices],[online?'En ligne':'Connexions uniques',online?s.vpn_online:s.users],['Abonnements actifs',s.active_subscriptions],['Essais actifs',s.active_trials],['Redeem actifs',s.redeem_codes_active],['Utilisations Redeem',s.redeem_usages],['Paiements confirmés',s.payments_paid],['Services actifs',s.vpn_services_enabled]];

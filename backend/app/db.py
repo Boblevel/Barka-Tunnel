@@ -318,6 +318,12 @@ def init_db() -> None:
                 """
             )
 
+            # Login and access checks look up grants by device, not by code.
+            cx.execute("""CREATE INDEX IF NOT EXISTS idx_activation_device_status
+                          ON activation_codes(redeemed_device_id, status, deleted_at, plan_id)""")
+            cx.execute("""CREATE INDEX IF NOT EXISTS idx_redeem_device
+                          ON redeem_usages(device_id)""")
+
             cx.execute(
                 """
                 UPDATE activation_codes

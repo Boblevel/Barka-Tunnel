@@ -12,13 +12,13 @@ import subprocess
 import sys
 import tempfile
 
-FILES = {'services.py', 'reseller_access.py', 'suggestions.py', 'admin_panel.py', 'vpn_profiles.py', 'vpn_drafts.py'}
+FILES = {'db.py', 'request_protection.py', 'services.py', 'reseller_access.py', 'suggestions.py', 'admin_panel.py', 'vpn_profiles.py', 'vpn_drafts.py'}
 ROOT = Path('/opt/Barka-Tunnel/backend')
 
 
 def merge(root, patches):
     result = {}
-    for patch in patches:
+    for number, patch in enumerate(patches, 1):
         name = patch['file']
         if name not in FILES:
             raise ValueError('Fichier non autorisé : '+name)
@@ -32,7 +32,8 @@ def merge(root, patches):
             continue
         matches = [old for old in patch['old'] if source.count(old) == 1]
         if len(matches) != 1:
-            raise ValueError('Source différente : '+name+' ; aucun fichier modifié. Envoyez ce résultat pour adapter le correctif.')
+            fingerprint = hashlib.sha256(path.read_bytes()).hexdigest()
+            raise ValueError(f'Source différente : {name}, bloc {number}, SHA256 {fingerprint}. Aucun fichier modifié.')
         result[name] = source.replace(matches[0], new, 1)
     for name, source in result.items():
         ast.parse(source, filename=name)
@@ -56,6 +57,36 @@ def run(*args, root=ROOT):
     return subprocess.run(args, cwd=root, check=True, text=True, capture_output=True, timeout=600).stdout
 
 
+def backup_db(root, saved):
+    """Create a consistent online snapshot outside the Docker build context."""
+    import sqlite3
+    import time
+    from contextlib import closing
+    mount = run('docker', 'inspect', '--format',
+                '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Source}}{{end}}{{end}}',
+                'barka-backend', root=root).strip()
+    db = Path(run('docker', 'exec', 'barka-backend', 'python', '-c',
+                  'from app.config import settings; from pathlib import Path; print(Path(settings.database_path).resolve())',
+                  root=root).strip())
+    if not mount or not Path(mount).is_absolute() or '/app/data' not in map(str, db.parents):
+        raise ValueError("Base persistante non reconnue. Arrêt avant modification.")
+    volume = Path(mount).resolve()
+    path = (volume / db.relative_to('/app/data')).resolve()
+    if volume not in path.parents or not path.is_file():
+        raise ValueError("Base persistante absente. Arrêt avant modification.")
+    deadline = time.monotonic() + 90
+    def progress(status, remaining, total):
+        if time.monotonic() > deadline:
+            raise TimeoutError("Sauvegarde SQLite trop longue. Aucun fichier déployé.")
+    dest = saved/'database.sqlite3'
+    dest.touch(mode=0o600, exist_ok=False)
+    with closing(sqlite3.connect(path.as_uri()+'?mode=ro', uri=True)) as src, closing(sqlite3.connect(dest)) as dst:
+        src.backup(dst, pages=512, progress=progress)
+        if dst.execute('PRAGMA quick_check').fetchall() != [('ok',)]:
+            raise ValueError('Sauvegarde SQLite non validée.')
+        dst.execute('SELECT device_id FROM devices LIMIT 0')
+
+
 def restart(root):
     run('docker','compose','up','-d','--build','--no-deps','barka-backend',root=root)
     raw = run('curl','-fsS','--noproxy','*','--retry','12','--retry-delay','2','--retry-all-errors',
@@ -75,6 +106,19 @@ def restart(root):
                             'http://127.0.0.1:8085/v1/pricing',root=root))
     if not all(isinstance(catalog.get(k), bool) for k in ('subscription_payments_enabled','reseller_payments_enabled')):
         raise RuntimeError('Contrôle des achats indisponible')
+
+
+    # Exercise the login query without exporting credentials or returning customer data.
+    check = """from app.config import settings
+import http.client, json
+conn = http.client.HTTPConnection('127.0.0.1', 8085, timeout=10)
+conn.request('GET', '/v1/admin/stats', headers={'X-Admin-Token': settings.admin_token})
+res = conn.getresponse()
+if res.status != 200 or 'devices' not in json.loads(res.read()):
+    raise SystemExit(1)
+conn.close()
+"""
+    run('docker','exec','barka-backend','python','-c',check,root=root)
 
 
 def install(manifest, root=ROOT):
@@ -98,7 +142,11 @@ def install(manifest, root=ROOT):
         backups=root.parent/'backups';backups.mkdir(mode=0o700,exist_ok=True)
         saved=Path(tempfile.mkdtemp(prefix='lot67-panel-',dir=backups))
         for name in changed: shutil.copy2(root/'app'/name,saved/name)
+        if 'db.py' in changed:
+            backup_db(root, saved)
         print('Sauvegarde panel : '+str(saved),flush=True)
+        if any((root/'app'/name).read_text()!=text for name,text in before.items()):
+            raise ValueError('Source modifiée pendant la sauvegarde. Aucun fichier remplacé.')
         try:
             for name,source in changed.items(): replace(root/'app'/name,source)
             restart(root)
@@ -111,6 +159,8 @@ def install(manifest, root=ROOT):
 
 if __name__=='__main__':
     try: install(sys.argv[1])
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        sys.exit('Publication interrompue. Contrôler Docker et la santé de l’API sur le VPS.')
     except Exception as exc:
         # Never print subprocess stderr that might contain environment credentials.
         sys.exit('Publication panel arrêtée : '+str(exc))

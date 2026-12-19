@@ -4,6 +4,7 @@ import hmac
 import time
 from urllib.parse import urlsplit
 from fastapi import HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 from .config import settings
 from .db import transaction
 
@@ -47,7 +48,7 @@ async def protect_request(request: Request):
     if path.startswith('/v1/admin/'):
         supplied = request.headers.get('x-admin-token', '')
         if not settings.admin_token or not hmac.compare_digest(supplied.encode(), settings.admin_token.encode()):
-            consume_limits([('admin', ip, 20, 300)])
+            await run_in_threadpool(consume_limits, [('admin', ip, 20, 300)])
         return
     rules = {
         '/v1/reseller/login': ('username', 10, 300, 60),
@@ -60,7 +61,7 @@ async def protect_request(request: Request):
     if request.method != 'POST' or path not in rules:
         return
     field, maximum, seconds, ip_maximum = rules[path]
-    consume_limits([(path + ':ip', ip, ip_maximum, seconds)])
+    await run_in_threadpool(consume_limits, [(path + ':ip', ip, ip_maximum, seconds)])
     raw = await request.body()
     if len(raw) > 16384:
         raise HTTPException(413, 'Requête trop volumineuse')
@@ -68,6 +69,11 @@ async def protect_request(request: Request):
         body = await request.json()
     except ValueError:
         return
+    # Keep SQLite waits off the async loop shared by all requests.
+    await run_in_threadpool(_check_body, body, path, field, maximum, seconds)
+
+
+def _check_body(body, path, field, maximum, seconds):
     if isinstance(body, dict) and isinstance(body.get('device_id'), str):
         from .moderation import app_blocked
         with transaction() as cx:
