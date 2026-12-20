@@ -87,7 +87,7 @@ function creationDate(v){if(!v)return '—';const d=new Date(v);if(Number.isNaN(
 
 const IS_RESELLER=true;
 
-let codeGeneration=0, accountGeneration=0, quotaGeneration=0, loadingCodes=false, quotaPending=false;
+let codeGeneration=0, accountGeneration=0, loadingCodes=false;
 async function loadAllCodes(path,current){
  const rows=[];
  for(let offset=0;current();offset+=200){
@@ -175,6 +175,7 @@ function showResult(targetId,label,code){const target=$(targetId);target.classLi
 async function copyText(text){try{await navigator.clipboard.writeText(text)}catch{const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove()}}
 let generationBusy=false,lastQuota=null;
 function renderQuota(q){if(lastQuota&&(q.starts_at<lastQuota.starts_at||(q.starts_at===lastQuota.starts_at&&((q.revision||0)<(lastQuota.revision||0)||((q.revision||0)===(lastQuota.revision||0)&&q.used<lastQuota.used)))))return;lastQuota=q;$('quotaBox').classList.toggle('empty',q.remaining===0);$('quotaBox').classList.toggle('active',q.used>0&&q.remaining>0);$('quotaNumber').textContent=q.used;$('quotaText').textContent=q.used+' / '+q.limit+' codes utilisés';$('quotaPeriod').textContent=q.ends_at?'Expiration du compte et du quota : '+formatDate(new Date(q.ends_at*1000).toISOString()):'Abonnement terminé';$('quotaHelp').textContent=q.remaining===0?'Quota plein : génération bloquée jusqu’à ce qu’une place soit disponible ou que l’administrateur modifie le quota.':q.remaining+' place(s) disponible(s).';$('quotaArc').style.strokeDashoffset=String(207.35*(1-(q.limit?Math.min(1,q.used/q.limit):0)));$('generateSubscriptionButton').disabled=generationBusy||q.remaining===0}
+let quotaGeneration=0, quotaPending=false;
 async function refreshQuota(force=false){
  if(!TOKEN||document.hidden||(quotaPending&&!force))return;
  const token=TOKEN,id=++quotaGeneration;quotaPending=true;

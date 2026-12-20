@@ -547,7 +547,7 @@
     "old": [
       "async function loadAllCodes(path){let rows=[];for(let offset=0;;offset+=200){const page=await api(path+'?limit=200&offset='+offset);rows.push(...page);if(page.length<200)return rows}}"
     ],
-    "new": "let codeGeneration=0, accountGeneration=0, quotaGeneration=0, loadingCodes=false, quotaPending=false;\nasync function loadAllCodes(path,current){\n const rows=[];\n for(let offset=0;current();offset+=200){\n  const page=await api(path+'?limit=200&offset='+offset);\n  if(!current())return;\n  rows.push(...page);\n  const complete=page.length<200;\n  if(!offset||complete){\n   latestCodes=rows.slice();renderCodes();renderRecentCodes();\n   if(!complete)$('codeCount').textContent+=' · chargement…';\n  }\n  if(complete)return;\n }\n}"
+    "new": "let codeGeneration=0, accountGeneration=0, loadingCodes=false;\nasync function loadAllCodes(path,current){\n const rows=[];\n for(let offset=0;current();offset+=200){\n  const page=await api(path+'?limit=200&offset='+offset);\n  if(!current())return;\n  rows.push(...page);\n  const complete=page.length<200;\n  if(!offset||complete){\n   latestCodes=rows.slice();renderCodes();renderRecentCodes();\n   if(!complete)$('codeCount').textContent+=' · chargement…';\n  }\n  if(complete)return;\n }\n}"
   },
   {
     "file": "reseller_panel.py",
@@ -568,7 +568,7 @@
     "old": [
       "async function refreshQuota(){if(!TOKEN||document.hidden)return;try{renderQuota(await api('/v1/reseller/quota'))}catch(e){if(e.status===401)await logout()}}"
     ],
-    "new": "async function refreshQuota(force=false){\n if(!TOKEN||document.hidden||(quotaPending&&!force))return;\n const token=TOKEN,id=++quotaGeneration;quotaPending=true;\n try{const quota=await api('/v1/reseller/quota');if(token===TOKEN&&id===quotaGeneration)renderQuota(quota)}\n catch(e){if(e.status===401&&token===TOKEN&&id===quotaGeneration)await logout()}\n finally{if(id===quotaGeneration)quotaPending=false}\n}"
+    "new": "let quotaGeneration=0, quotaPending=false;\nasync function refreshQuota(force=false){\n if(!TOKEN||document.hidden||(quotaPending&&!force))return;\n const token=TOKEN,id=++quotaGeneration;quotaPending=true;\n try{const quota=await api('/v1/reseller/quota');if(token===TOKEN&&id===quotaGeneration)renderQuota(quota)}\n catch(e){if(e.status===401&&token===TOKEN&&id===quotaGeneration)await logout()}\n finally{if(id===quotaGeneration)quotaPending=false}\n}"
   },
   {
     "file": "reseller_panel.py",
