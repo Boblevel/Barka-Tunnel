@@ -124,6 +124,10 @@ async def fetch_tls_cert_sha256(host, port=443, sni=None, timeout=8):
     return result["tls_cert_sha256"]
 
 
+class SniNotCovered(ValueError):
+    """The server certificate did not match the requested DNS name."""
+
+
 async def refresh_tls_pin(cfg):
     # The input is an explicit admin approval. Discovery alone never writes a pin.
     approved = dict(cfg)
@@ -133,6 +137,10 @@ async def refresh_tls_pin(cfg):
                           tls_self_signed_pem=approved.get("tls_self_signed_pem"))
     try:
         result = await asyncio.wait_for(_probe_ssh_tls(target), timeout=8)
+    except ssl.SSLCertVerificationError as exc:
+        if exc.verify_code == 62:
+            raise SniNotCovered("Le certificat ne couvre pas le nom SNI.") from None
+        raise ValueError("Certificat TLS non validé. Configuration précédente conservée.") from None
     except (TimeoutError, OSError):
         raise ValueError("Test TLS impossible. Configuration précédente conservée.") from None
     if not result["ssh"]:
@@ -145,16 +153,21 @@ async def refresh_tls_pin(cfg):
     return cfg
 
 
-def verify_approved_target(config):
+def verify_approved_target(config, *, draft_only_on_mismatch=False):
     # Sync FastAPI handlers run in worker threads, outside the DB transaction.
     from pydantic import ValidationError
     from .request_protection import consume_limits
     consume_limits([("admin-ssh-tls", "global", 10, 60)])
     try:
         asyncio.run(refresh_tls_pin(config))
+    except SniNotCovered as exc:
+        if draft_only_on_mismatch:
+            return False
+        raise HTTPException(400, str(exc)) from None
     except ValueError as exc:
         raise HTTPException(400, "Vérifiez les coordonnées TLS et l’empreinte approuvée."
                             if isinstance(exc, ValidationError) else str(exc)) from None
+    return True
 
 
 @router.post("/test-ssh-tls")
@@ -167,7 +180,7 @@ async def test_ssh_tls(body: SshTlsTarget, response: Response):
     except socket.gaierror:
         detail = "Résolution DNS impossible."
     except ssl.SSLCertVerificationError as exc:
-        detail = {62: "Le certificat ne couvre pas le nom SNI. Installez sur Stunnel un certificat incluant ce domaine ou choisissez un nom déjà couvert.",
+        detail = {62: "SNI non couvert • Le certificat ne couvre pas le nom SNI. Choisissez un nom certifié ou installez le certificat adapté sur Stunnel.",
                   10: "Certificat expiré.", 9: "Certificat pas encore valide."}.get(
                       exc.verify_code, "Certificat non reconnu ou chaîne incomplète.")
     except ssl.SSLError:
@@ -216,6 +229,10 @@ def _snapshot(cx):
         elif item["priority"] == 100:
             # Old default becomes the editor's new default, without publishing it.
             item["priority"] = 1
+        if item["network_id"] == "moov_tiktok" and item["display_name"] == "MOOV FORFAIT TIKTOK":
+            item["display_name"] = "MOOV PASS TIKTOK"
+        if draft and draft.get("sni_uncovered"):
+            item["sni_uncovered"] = True
         item["pending"] = draft is not None
         profiles.append(item)
     return rows, drafts, {"revision": revision, "profiles": profiles, "pending_count": len(drafts)}
@@ -270,8 +287,11 @@ def get_drafts(response: Response):
 def save_draft(body: DraftSave, response: Response):
     response.headers["Cache-Control"] = "no-store"
     payload = _validate(body.profile.model_dump())
+    uncovered = False
     if payload["enabled"] and payload["protocol"] == "SSH_TLS":
-        verify_approved_target(payload["config"])
+        uncovered = verify_approved_target(
+            payload["config"], draft_only_on_mismatch=payload["network_id"] == "moov_tiktok"
+        ) is False
     with transaction() as cx:
         rows, drafts, state = _snapshot(cx)
         _check_revision(state["revision"], body.revision)
@@ -280,7 +300,11 @@ def save_draft(body: DraftSave, response: Response):
             raise HTTPException(404, "Profil introuvable.")
         if row["protocol"] != payload["protocol"]:
             payload = _validate(payload, switched=True)
-        drafts[payload["network_id"]] = {"base_version": row["version"], "profile": payload}
+        # A held draft has no publishable base, including after a server rollback.
+        entry = {"base_version": None if uncovered else row["version"], "profile": payload}
+        if uncovered:
+            entry["sni_uncovered"] = True
+        drafts[payload["network_id"]] = entry
         cx.execute("""INSERT INTO admin_state(key,value,updated_at) VALUES(?,?,?)
                       ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at""",
                    (KEY, json.dumps(drafts, ensure_ascii=False), now_ts()))
@@ -301,6 +325,8 @@ def apply_drafts(body: DraftApply, response: Response):
         for network_id, draft in drafts.items():
             if network_id not in selected:
                 continue
+            if draft.get("sni_uncovered"):
+                raise HTTPException(409, "MOOV PASS TIKTOK • SNI non couvert. Le domaine reste enregistré. Vérifiez le certificat et enregistrez à nouveau avant publication. Aucun changement appliqué.")
             if versions.get(network_id) != draft["base_version"]:
                 raise HTTPException(409, "Un profil publié a changé. Enregistrez à nouveau son brouillon avant de valider.")
             current = next(row for row in rows if row["network_id"] == network_id)

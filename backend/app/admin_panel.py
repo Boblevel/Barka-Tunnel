@@ -397,8 +397,14 @@ let vpnRevision=null,vpnBusy=false,vpnPending=0,vpnDirty=new Set(),vpnSaved=new 
 function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));return value}
 function serviceValue(el){return {protocol:el.querySelector('.protocol').value,enabled:el.querySelector('.enabled').checked,maintenance:el.querySelector('.maintenance').checked,priority:Number(el.querySelector('.priority').value),config:JSON.parse(el.querySelector('.config').value||'{}')}}
 function serviceSignature(el){try{return JSON.stringify(canonical(serviceValue(el)))}catch{return null}}
-function markServiceDirty(el,event){const raw=el.querySelector('.config');if(raw.validationMessage){el.querySelector('.service-note').textContent=raw.validationMessage;vpnDirty.add(el.dataset.id);return}const id=el.dataset.id;const signature=serviceSignature(el);const dirty=signature===null||signature!==vpnSaved.get(id);if(dirty)vpnDirty.add(id);else vpnDirty.delete(id);el.querySelector('.service-note').textContent=dirty?'Modifications non enregistrées':el.dataset.pending==='true'?'Brouillon enregistré • non appliqué':'Configuration publiée'}
-function vpnState(data){vpnRevision=data.revision;vpnPending=data.pending_count;$('vpnApply').disabled=vpnBusy||!data.pending_count;$('vpnStatus').textContent=data.pending_count?data.pending_count+' profil(s) enregistré(s), en attente de validation.':'Aucun brouillon en attente.'}
+function draftLabel(id){
+ return id==='moov_tiktok'&&heldSni?'Brouillon enregistré • SNI non couvert. Profil en service inchangé.':'Brouillon enregistré • non appliqué';
+}
+function markServiceDirty(el,event){const raw=el.querySelector('.config');if(raw.validationMessage){el.querySelector('.service-note').textContent=raw.validationMessage;vpnDirty.add(el.dataset.id);return}const id=el.dataset.id;const signature=serviceSignature(el);const dirty=signature===null||signature!==vpnSaved.get(id);if(dirty)vpnDirty.add(id);else vpnDirty.delete(id);el.querySelector('.service-note').textContent=dirty?'Modifications non enregistrées':(el.dataset.pending==='true'?draftLabel(id):'Configuration publiée')}
+let heldSni=false;
+function vpnState(data){
+ if(Array.isArray(data.profiles))heldSni=data.profiles.some(p=>p.network_id==='moov_tiktok'&&p.sni_uncovered);
+ vpnRevision=data.revision;vpnPending=data.pending_count;$('vpnApply').disabled=vpnBusy||!data.pending_count;$('vpnStatus').textContent=data.pending_count?data.pending_count+' profil(s) enregistré(s), en attente de validation.':'Aucun brouillon en attente.'}
 function vpnLock(busy){vpnBusy=busy;document.querySelectorAll('#services select,#services input,#services textarea,#services button,#vpnApply').forEach(el=>el.disabled=busy)}
 async function loadServices(){const data=await api('/v1/admin/vpn/drafts');renderServices(data)}
 function renderServices(data){const byId=new Map(data.profiles.map(p=>[p.network_id,p]));
@@ -409,7 +415,7 @@ const list=data.profiles.flatMap(p=>{
  if(families.some(base=>byId.has(base)&&(id===base+'_v2'||id===base+'_v3')))return [];
  return [p];
 });vpnDirty.clear();vpnSaved.clear();vpnState(data);
-$('services').innerHTML=list.map(p=>{const cfg=p.config||{};const slowMissing=p.protocol==='SLOWDNS'&&!(cfg.dns_public_key||cfg.dnstt_public_key||cfg.public_key||cfg.publicKey);const warning=slowMissing?'<div class="status bad"><b>Configuration incomplète :</b> ajoute la clé <code>dns_public_key</code> fournie par ton serveur SlowDNS.</div>':'';const globalHint=p.network_id==='global_world'?'<div class="small">Host WebSocket modifiable dans les champs ci-dessous : <code class="global-host-note">'+esc(cfg.host||'')+'</code> • Proxy HTTP → VLESS WebSocket TLS. Vérifiez le serveur avant activation.</div>':'';return '<div class="service" oninput="markServiceDirty(this,event)" data-pending="'+!!p.pending+'" data-id="'+esc(p.network_id)+'"><div class="row"><b>'+esc(p.network_id==='telecel_bf'?'UDP MONDIAL':p.network_id==='global_world'?p.display_name.replace(' 🌍',''):p.display_name)+'</b><span class="pill">'+esc(p.protocol)+'</span></div><label class="switch"><input class="enabled" type="checkbox" '+(p.enabled?'checked':'')+'> Service actif</label><label class="switch"><input class="maintenance" type="checkbox" '+(p.maintenance?'checked':'')+'> Maintenance</label><label>Priorité</label><input class="priority" type="number" min="1" max="1000" value="'+esc(p.priority??1)+'"><label>Protocole</label><select class="protocol" onchange="switchProtocol(this)">'+['SLOWDNS','VLESS','UDP','SSH_TLS'].map(x=>'<option value="'+x+'" '+(p.protocol===x?'selected':'')+'>'+(x==='SSH_TLS'?'SSL/TLS → SSH':x)+'</option>').join('')+'</select><button class="ghost" onclick="newProtocolConfig(this)">NOUVELLE CONFIGURATION</button><div class="protocol-fields"></div><button type="button" class="ghost json-toggle" onclick="toggleJson(this)" aria-expanded="false">AFFICHER LE JSON</button><label class="json-label" hidden>Configuration JSON avancée</label><textarea class="config" hidden readonly oninput="syncJsonFields(this)">'+esc(JSON.stringify(cfg,null,2))+'</textarea>'+globalHint+warning+'<div class="service-note">'+(p.pending?'Brouillon enregistré • non appliqué':'Configuration publiée')+'</div><div class="small service-version">Version serveur : '+esc(p.version)+' • '+esc(p.updated_at)+'</div><div style="height:9px"></div><button data-network="'+esc(p.network_id)+'" data-name="'+esc(p.network_id==='global_world'?p.display_name.replace(' 🌍',''):p.display_name)+'" data-protocol="'+esc(p.protocol)+'" onclick="saveService(this.dataset.network,this.dataset.name,this.dataset.protocol)">ENREGISTRER</button><button type="button" class="ghost" onclick="publishOne(this.parentElement)">PUBLIER CE PROFIL SEUL</button></div>'}).join('')
+$('services').innerHTML=list.map(p=>{const cfg=p.config||{};const slowMissing=p.protocol==='SLOWDNS'&&!(cfg.dns_public_key||cfg.dnstt_public_key||cfg.public_key||cfg.publicKey);const warning=slowMissing?'<div class="status bad"><b>Configuration incomplète :</b> ajoute la clé <code>dns_public_key</code> fournie par ton serveur SlowDNS.</div>':'';const globalHint=p.network_id==='global_world'?'<div class="small">Host WebSocket modifiable dans les champs ci-dessous : <code class="global-host-note">'+esc(cfg.host||'')+'</code> • Proxy HTTP → VLESS WebSocket TLS. Vérifiez le serveur avant activation.</div>':'';return '<div class="service" oninput="markServiceDirty(this,event)" data-pending="'+!!p.pending+'" data-id="'+esc(p.network_id)+'"><div class="row"><b>'+esc(p.network_id==='telecel_bf'?'UDP MONDIAL':p.network_id==='global_world'?p.display_name.replace(' 🌍',''):p.display_name)+'</b><span class="pill">'+esc(p.protocol)+'</span></div><label class="switch"><input class="enabled" type="checkbox" '+(p.enabled?'checked':'')+'> Service actif</label><label class="switch"><input class="maintenance" type="checkbox" '+(p.maintenance?'checked':'')+'> Maintenance</label><label>Priorité</label><input class="priority" type="number" min="1" max="1000" value="'+esc(p.priority??1)+'"><label>Protocole</label><select class="protocol" onchange="switchProtocol(this)">'+['SLOWDNS','VLESS','UDP','SSH_TLS'].map(x=>'<option value="'+x+'" '+(p.protocol===x?'selected':'')+'>'+(x==='SSH_TLS'?'SSL/TLS → SSH':x)+'</option>').join('')+'</select><button class="ghost" onclick="newProtocolConfig(this)">NOUVELLE CONFIGURATION</button><div class="protocol-fields"></div><button type="button" class="ghost json-toggle" onclick="toggleJson(this)" aria-expanded="false">AFFICHER LE JSON</button><label class="json-label" hidden>Configuration JSON avancée</label><textarea class="config" hidden readonly oninput="syncJsonFields(this)">'+esc(JSON.stringify(cfg,null,2))+'</textarea>'+globalHint+warning+'<div class="service-note">'+(p.pending?draftLabel(p.network_id):'Configuration publiée')+'</div><div class="small service-version">Version serveur : '+esc(p.version)+' • '+esc(p.updated_at)+'</div><div style="height:9px"></div><button data-network="'+esc(p.network_id)+'" data-name="'+esc(p.network_id==='global_world'?p.display_name.replace(' 🌍',''):p.display_name)+'" data-protocol="'+esc(p.protocol)+'" onclick="saveService(this.dataset.network,this.dataset.name,this.dataset.protocol)">ENREGISTRER</button><button type="button" class="ghost" onclick="publishOne(this.parentElement)">PUBLIER CE PROFIL SEUL</button></div>'}).join('')
 document.querySelectorAll('#services .service').forEach(el=>{el.currentProtocol=el.querySelector(".protocol").value;el.protocolDrafts=new Map();refreshProtocolFields(el);vpnSaved.set(el.dataset.id,serviceSignature(el))});
 serviceViews();
 }
@@ -445,7 +451,7 @@ function addSshTlsCheck(el,box){
  button.type='button';button.className='ssh-tls-check';button.textContent='Tester TLS et SSH';
  result.className='small ssh-tls-result';result.setAttribute('role','status');
  result.style.cssText='white-space:pre-line;overflow-wrap:anywhere;min-width:0;user-select:text';
- const initial='Test sans identifiants SSH. Le serveur TLS indique où se connecter. Le certificat doit couvrir le SNI. Pour *.vpn.example.org, saisissez video.vpn.example.org sans astérisque. Enregistrer teste TLS et SSH puis propose l’empreinte. Pour un certificat autosigné, ajoutez son certificat public dans tls_self_signed_pem et son empreinte vérifiée séparément. Ne collez jamais de clé privée.';
+ const initial='Test sans identifiants SSH. Le serveur TLS indique où se connecter. Le certificat doit couvrir le SNI pour activer le profil. Un SNI non couvert peut rester en brouillon sur MOOV PASS TIKTOK. Pour *.vpn.example.org, saisissez video.vpn.example.org sans astérisque. Enregistrer teste TLS et SSH puis propose l’empreinte. Pour un certificat autosigné, ajoutez son certificat public dans tls_self_signed_pem et son empreinte vérifiée séparément. Ne collez jamais de clé privée.';
  const input=k=>box.querySelector('[data-config-key="'+k+'"]');
  const field=k=>input(k).value.trim();
  const action=(name,text,run)=>{
@@ -492,7 +498,7 @@ function addSshTlsCheck(el,box){
    if(!/^[0-9a-f]{64}$/.test(data.tls_cert_sha256)||typeof data.ssh!=='boolean')throw new Error('Réponse de test invalide.');
    const pin=field('tls_cert_sha256').replace(/^sha-?256\s+fingerprint\s*=\s*/i,'').replaceAll(':','').toLowerCase();
    const match=pin===data.tls_cert_sha256;
-   result.textContent=(useHost?'Test séparé • SNI du profil inchangé.\n':'')+'SNI testé • '+sni+'\n'+
+   result.textContent=(useHost?'Test séparé • SNI du profil inchangé.\n':'')+'SNI couvert par le certificat • '+sni+'\n'+
     (data.ssh?'Certificat valide • service SSH détecté.':'Certificat valide • service SSH non confirmé.')+
     '\nIdentifiants SSH non testés.'+
     (pin?(match?'\nEmpreinte identique.':'\nAttention, l’empreinte du profil est différente. La connexion sera refusée avec cette empreinte.'):'')+
@@ -508,8 +514,14 @@ function addSshTlsCheck(el,box){
    return data.ssh?data.tls_cert_sha256:null;
   }catch(e){
    if(pending===controller){
-    result.textContent=controller.signal.aborted?'Délai du test dépassé.':e.message;
+    const reason=controller.signal.aborted?'Délai du test dépassé.':e.message;
+    const uncovered=reason.startsWith('SNI non couvert •')||reason.startsWith('Le certificat ne couvre pas le nom SNI.');
+    result.textContent=(useHost?'Test séparé • SNI du profil inchangé.\n':'')+
+     (uncovered?'SNI non couvert • '+sni+'\nLe certificat ne couvre pas le nom SNI.'+
+      (!useHost&&el.dataset.id==='moov_tiktok'?' Enregistrer garde ce domaine en brouillon. Le profil en service reste inchangé.':''):
+     'Couverture du SNI non vérifiée • '+sni+'\n'+reason);
     offerServerName();
+    if(uncovered&&!useHost&&el.dataset.id==='moov_tiktok')return 'draft-only';
    }
   }finally{
    clearTimeout(timer);if(pending===controller){pending=null;button.disabled=vpnBusy}
@@ -518,6 +530,7 @@ function addSshTlsCheck(el,box){
  el.checkApproval=async()=>{
   const candidate=await test(false);
   if(!candidate||!button.isConnected)return false;
+  if(candidate==='draft-only')return true; // Server verifies independently and holds the draft.
   const old=field('tls_cert_sha256').replace(/^sha-?256\s+fingerprint\s*=\s*/i,'').replaceAll(':','').toLowerCase();
   if(old===candidate)return true;
   const warning=old?'Certificat différent. Remplacer l’empreinte de ce brouillon ?\nAncienne empreinte\n'+old+'\n':'';
@@ -554,7 +567,7 @@ function refreshProtocolFields(el){
 
  const credentials=[['username','Utilisateur SSH'],['password','Mot de passe SSH','password']];
  const gateway=[['udpgw_host','Serveur UDPGW','text','127.0.0.1'],['udpgw_port','Port UDPGW','number',7300]];
- const fields=protocol==='SSH_TLS'?[['host','Serveur TLS (domaine ou IP)','text','',['ssl_host']],['port','Port TLS','number',443,['ssl_port']],['sni','SNI : domaine du certificat TLS','text','',['ssl_sni']],['tls_cert_sha256','SHA-256 obligatoire • vérifier à chaque renouvellement','text','',['ssl_cert_sha256']],...credentials,...gateway]:
+ const fields=protocol==='SSH_TLS'?[['host','Serveur TLS (domaine ou IP)','text','',['ssl_host']],['port','Port TLS','number',443,['ssl_port']],['sni','SNI (nom de domaine)','text','',['ssl_sni']],['tls_cert_sha256','SHA-256 obligatoire • vérifier à chaque renouvellement','text','',['ssl_cert_sha256']],...credentials,...gateway]:
  protocol==='SLOWDNS'?[['host','Adresse du serveur','text','',['server_ip']],['ssh_domain','Domaine SSH','text','',['ssh_host']],['ssh_port','Port SSH','number',22,['port']],...credentials,['dns','Résolveur DNS','text','1.1.1.1',['dns_server','dns_resolver']],['nameserver','Name Server / domaine du tunnel','text','',['name_server','ns','tunnel_domain']],['dns_public_key','Clé publique DNS','text','',['dnstt_public_key','public_key','publicKey']]]:
  protocol==='UDP'?[['host','Adresse du serveur SSH','text','',['server_ip']],['ssh_domain','Domaine SSH (facultatif)','text','',['ssh_host']],['port','Port SSH','number',22,['ssh_port']],...credentials,...gateway]:
  protocol==='VLESS'?[['address','Serveur cible'],['port','Port cible','number',443],['uuid','UUID VLESS','password'],['network','Transport','network','ws'],['security','Sécurité','security','tls'],['path','Chemin WebSocket','text','/'],['sni','SNI TLS'],['host','Host WebSocket — domaine à remplacer'],['ip','IP de connexion (facultatif)','text','',['server_ip']],['encryption','Chiffrement VLESS','encryption','none'],['fingerprint','Empreinte TLS (facultatif)'],['pinned_cert_sha256','Empreinte SHA-256 du certificat (facultatif)'],['verify_cert_name','Nom attendu dans le certificat TLS (distinct du SNI)'],['proxy_host','Adresse du proxy HTTP (facultatif)'],['proxy_port','Port du proxy HTTP','number','']]:[];
@@ -670,7 +683,7 @@ async function saveService(id,name,protocol){
   if(!Number.isInteger(priority)||priority<1||priority>1000){alert('La priorité doit être un entier de 1 à 1000.');return}
   const profile={network_id:id,display_name:name,protocol:el.querySelector('.protocol').value,enabled:el.querySelector('.enabled').checked,maintenance:el.querySelector('.maintenance').checked,priority,config};
   vpnLock(true);
-  try{const data=await api('/v1/admin/vpn/drafts',{method:'PUT',body:JSON.stringify({revision:vpnRevision,profile})});vpnSaved.set(id,serviceSignature(el));el.dataset.pending='true';markServiceDirty(el);vpnState(data);toast('Profil sauvegardé. Validez en bas pour l’appliquer.')}
+  try{const data=await api('/v1/admin/vpn/drafts',{method:'PUT',body:JSON.stringify({revision:vpnRevision,profile})});vpnSaved.set(id,serviceSignature(el));el.dataset.pending='true';vpnState(data);markServiceDirty(el);toast(id==='moov_tiktok'&&heldSni?draftLabel(id):'Profil sauvegardé. Validez en bas pour l’appliquer.')}
   catch(e){$('vpnStatus').textContent=e.message}
   finally{vpnLock(false);$('vpnApply').disabled=!vpnRevision||!vpnPending}
 }

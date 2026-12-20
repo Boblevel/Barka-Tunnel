@@ -209,3 +209,60 @@ def test_required_fingerprint_and_rotation(env, monkeypatch):
         with pytest.raises(ValueError):
             asyncio.run(api.refresh_tls_pin(ok))
         assert before == ok
+
+
+def test_moov_sni_mismatch_is_retained_only_in_the_draft(env, monkeypatch):
+    from app import vpn_drafts as api
+    from app import vpn_profiles as vpn
+    net = "moov_tiktok"
+    with env[0].transaction() as cx:
+        cx.execute("UPDATE vpn_profiles SET display_name=? WHERE network_id=?",
+                   ("MOOV FORFAIT TIKTOK", net))
+
+    def moov(rows):
+        return next(p for p in rows if p["network_id"] == net)
+
+    pin = "ab" * 32
+    good = {"ssh": True, "tls_cert_sha256": pin, "expires": "fixture"}
+    probe = AsyncMock(return_value=good)
+    monkeypatch.setattr(api, "_probe_ssh_tls", probe)
+    route = "/v1/admin/vpn/drafts"
+    with client_for(env[5]) as c:
+        def save(sni):
+            state = c.get(route).json()
+            profile = moov(state["profiles"])
+            assert profile["display_name"] == "MOOV PASS TIKTOK"
+            profile.update(enabled=True, protocol="SSH_TLS", config=dict(
+                host="server.example.org", port=443, username="test", password="test",
+                sni=sni, tls_cert_sha256=pin))
+            return c.put(route, json={"revision": state["revision"], "profile": profile})
+
+        def publish(saved, **kwargs):
+            return c.post("/v1/admin/vpn/apply", json={"revision": saved.json()["revision"], **kwargs})
+
+        assert moov(vpn.list_catalog())["display_name"] == "MOOV PASS TIKTOK"
+        assert publish(save("server.example.org")).status_code == 200
+        before = moov(vpn.list_admin_profiles())
+        other = "different.example.net"
+        err = ssl.SSLCertVerificationError("fixture")
+        err.verify_code = 62
+        probe.side_effect = err
+        check = c.post("/v1/admin/vpn/test-ssh-tls", json={
+            "host": "server.example.org", "sni": other, "port": 443})
+        assert check.json()["detail"].startswith("SNI non couvert")
+        saved = save(other)
+        assert saved.status_code == 200
+        draft = moov(c.get(route).json()["profiles"])
+        assert draft["sni_uncovered"] and draft["pending"]
+        assert draft["config"]["sni"] == other
+        assert publish(saved, network_ids=[net]).status_code == 409
+        assert publish(saved).status_code == 409
+        assert moov(vpn.list_admin_profiles()) == before
+        err.verify_code = 10
+        assert save("expired.example.net").status_code == 400
+        assert moov(c.get(route).json()["profiles"]) == draft
+        probe.side_effect = None
+        ready = save(other)
+        assert not moov(ready.json()["profiles"]).get("sni_uncovered")
+        assert publish(ready).status_code == 200
+        assert moov(vpn.list_admin_profiles())["config"]["sni"] == other

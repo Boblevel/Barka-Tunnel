@@ -344,7 +344,7 @@ def init_db() -> None:
             now = int(__import__("time").time())
             defaults = (
                 ("moov_bf", "MOOV-AFRICA BF", "SLOWDNS"),
-                ("moov_tiktok", "MOOV FORFAIT TIKTOK", "SSH_TLS"),
+                ("moov_tiktok", "MOOV PASS TIKTOK", "SSH_TLS"),
                 ("orange_bf", "ORANGE BF", "VLESS"),
                 ("telecel_bf", "TELECEL BF", "UDP"),
             )

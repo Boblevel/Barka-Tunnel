@@ -972,7 +972,7 @@ class MainActivity : AppCompatActivity() {
                 label
             }
         }
-        showAvailability(nameTiktok, "moov_tiktok", "MOOV FORFAIT TIKTOK")
+        showAvailability(nameTiktok, "moov_tiktok", "MOOV PASS TIKTOK")
         showAvailability(nameMoov, "moov_bf", "MOOV-AFRICA BF")
         showAvailability(nameMoovV2, "moov_bf_v2", "MOOV-AFRICA BF V2")
         showAvailability(nameMoovV3, "moov_bf_v3", "MOOV-AFRICA BF V3")

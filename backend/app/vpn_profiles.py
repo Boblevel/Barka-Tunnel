@@ -21,7 +21,8 @@ EXPECTED_PROTOCOL = {
 def _row_to_public(row) -> dict:
     return {
         "network_id": row["network_id"],
-        "display_name": row["display_name"],
+        "display_name": ("MOOV PASS TIKTOK" if row["network_id"] == "moov_tiktok"
+                         and row["display_name"] == "MOOV FORFAIT TIKTOK" else row["display_name"]),
         "protocol": row["protocol"],
         "enabled": bool(row["enabled"]),
         "maintenance": bool(row["maintenance"]),

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="video_guide_offline">لا يوجد اتصال متاح. فعّل بيانات الهاتف أو Wi-Fi أو Barka Tunnel ثم اضغط على إعادة المحاولة.</string>
-    <string name="about_features_current">مشاركة عبر المنفذ 8080 وUDP MONDIAL ومظاهر احتفالية وفحص شهادات SSH/TLS باستخدام SHA-256.\n\nاتصال VPN وأداة IP Finder وأدلة الفيديو. الاشتراكات ولوحات الموزعين عبر Saspay أو AlphaPay حسب البوابة التي يفعّلها المسؤول. تعتمد وسائل الدفع على الخدمة المحددة. دعم Moov وOrange V3 ومزامنة الإعدادات تلقائيًا والإعلانات الرسمية والتحديثات داخل التطبيق واختبار السرعة ومتابعة استهلاك البيانات.</string>
+    <string name="about_features_current">اختر شبكة مثل MOOV PASS TIKTOK أو استخدم خادمك مع CUSTOM VPN. أنشئ ملف Xray (VLESS) أو SlowDNS أو UDP وشاركه عبر ملف ‎.bt أو رمز سحابي.\n\nمشاركة عبر المنفذ 8080 وUDP MONDIAL ومظاهر احتفالية وفحص شهادات SSH/TLS باستخدام SHA-256.\n\nاتصال VPN وأداة IP Finder وأدلة الفيديو. الاشتراكات ولوحات الموزعين عبر Saspay أو AlphaPay حسب البوابة التي يفعّلها المسؤول. تعتمد وسائل الدفع على الخدمة المحددة. دعم Moov وOrange V3 ومزامنة الإعدادات تلقائيًا والإعلانات الرسمية والتحديثات داخل التطبيق واختبار السرعة ومتابعة استهلاك البيانات.</string>
 </resources>
