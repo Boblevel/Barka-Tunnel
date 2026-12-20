@@ -225,14 +225,14 @@ object RemoteUpdateScheduler {
             periodic
         )
 
+        AnnouncementSync.watch(context)
         requestNow(context)
     }
 
     fun requestNow(context: Context) {
         val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         val workManager = WorkManager.getInstance(context.applicationContext)
-        workManager.enqueueUniqueWork("barka_announcements_now", ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<AnnouncementWorker>().setConstraints(constraints).build())
+        AnnouncementSync.request(context)
         val immediate = OneTimeWorkRequestBuilder<RemoteUpdateWorker>()
             .setConstraints(constraints)
             .build()

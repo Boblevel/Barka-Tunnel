@@ -21,7 +21,7 @@ import org.json.JSONArray
 class AnnouncementWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
     override fun doWork(): Result = try {
         if (Announcements.allowed(applicationContext)) {
-            Announcements.display(applicationContext, BarkaBackendClient(applicationContext).announcements())
+            Announcements.sync(applicationContext) { BarkaBackendClient(applicationContext).announcements() }
         }
         Result.success()
     } catch (_: Exception) {
@@ -36,10 +36,23 @@ internal object Announcements {
             Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(c).areNotificationsEnabled()
 
+    private var lastSyncMs: Long? = null
+
+    // Serialize periodic and event-driven reads so an older response cannot undo a withdrawal.
+    @Synchronized
+    fun sync(c: Context, fetch: () -> JSONArray) {
+        if (!allowed(c)) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (lastSyncMs?.let { now - it in 0L until 5000L } == true) return
+        val messages = fetch()
+        display(c,messages)
+        if (allowed(c)) lastSyncMs = android.os.SystemClock.elapsedRealtime()
+    }
+
     @Synchronized
     fun display(c: Context, messages: JSONArray) {
         if (!allowed(c)) return
-        val manager = c.getSystemService(NotificationManager::class.java)
+        val manager = c.getSystemService(NotificationManager::class.java) ?: return
         val ordered = (0 until messages.length()).map { messages.getJSONObject(it) }
             .sortedBy { it.getLong("id") }
         val live = ordered.map { "announcement-${it.getLong("id")}" }.toSet()

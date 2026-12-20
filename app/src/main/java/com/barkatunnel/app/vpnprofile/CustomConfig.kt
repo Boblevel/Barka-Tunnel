@@ -35,6 +35,7 @@ internal object CustomConfig {
             when (key) {
                 "port","udpgw_port" -> data.put(key, value.toInt().also { require(it in 1..65535) })
                 "dns_public_key" -> data.put(key, value.also { require(it.matches(Regex("[a-fA-F0-9]{64}"))) })
+                "network","security","fingerprint" -> data.put(key, value.lowercase())
                 "host","address","ssh_domain","udpgw_host","sni","nameserver","dns" ->
                     data.put(key, value.also { require(it.matches(Regex("[a-zA-Z0-9:][a-zA-Z0-9.:_-]{0,252}"))) })
                 else -> data.put(key, value)
@@ -46,7 +47,12 @@ internal object CustomConfig {
             if (!data.has("host")) data.put("host",data.getString("address"))
             if (!data.has("sni")) data.put("sni",data.getString("host"))
         }
-        val json = data.toString()
+        if (protocol == VpnProfileProtocol.SLOWDNS && !data.has("ssh_domain")) {
+            data.put("ssh_domain",data.getString("host"))
+        }
+        val canonical = JSONObject()
+        allowed.filter { data.has(it) }.forEach { canonical.put(it,data.get(it)) }
+        val json = canonical.toString()
         require(json.toByteArray().size < LIMIT - 256)
         if (protocol == VpnProfileProtocol.VLESS) VpnProfileConfigParser.parsePersonalVless(data)
         else VpnProfileConfigParser.validate(protocol,json)
@@ -62,26 +68,77 @@ internal object CustomConfig {
         JSONObject().put("format","BarkaTunnel/1").put("protocol",profile.protocol.name)
             .put("config",editable(profile)).toString()
 
-    fun decode(text: String): VpnProfile {
+    class InvalidLink(val reason: String) : IllegalArgumentException(reason)
+    data class Import(val profile: VpnProfile, val ignoredInsecure: Boolean = false)
+
+    fun decode(text: String) = read(text).profile
+
+    fun read(text: String): Import {
         require(text.toByteArray().size in 1..LIMIT)
-        val value = text.trim()
-        if (value.startsWith("vless://",true)) {
-            val keys = URI(value).rawQuery.orEmpty().split("&").map {
-                URLDecoder.decode(it.substringBefore('='),"UTF-8")
-            }
-            require(keys.distinct().size == keys.size && keys.all {
-                it in setOf("type","network","host","path","security","sni","fp","fingerprint","encryption","allowInsecure","insecure")
-            })
-            require(!("type" in keys && "network" in keys) && !("fp" in keys && "fingerprint" in keys))
-            require(!("allowInsecure" in keys && "insecure" in keys))
-            val p = VpnProfileConfigParser.parsePersonalVless(JSONObject().put("uri",value))
-            require(!p.allowInsecure && p.encryption == "none")
-            return create(VpnProfileProtocol.VLESS,JSONObject().put("address",p.address)
-                .put("port",p.port).put("network",p.network).put("uuid",p.uuid).put("host",p.host).put("path",p.path)
-                .put("security",p.security).put("sni",p.sni).put("fingerprint",p.fingerprint))
-        }
+        val value = text.trim().removePrefix("\uFEFF").trim()
+        if (value.isBlank()) throw InvalidLink("Le presse-papiers ou le fichier est vide.")
+        if (value.startsWith("vless://",true)) return readVless(value)
         val envelope = JSONObject(value)
         require(envelope.length()==3 && envelope.getString("format")=="BarkaTunnel/1")
-        return create(VpnProfileProtocol.valueOf(envelope.getString("protocol")),envelope.getJSONObject("config"))
+        return Import(create(VpnProfileProtocol.valueOf(envelope.getString("protocol")),envelope.getJSONObject("config")))
+    }
+
+    private fun readVless(value: String): Import {
+        // A display name after # may contain spaces and emoji. Never merge two accounts.
+        if (value.contains('\n') || value.contains('\r') || value.indexOf("vless://",8,ignoreCase=true) >= 0)
+            throw InvalidLink("Colle un seul lien VLESS à la fois.")
+        val uri = URI(value.substringBefore('#'))
+        val address = uri.host?.removeSurrounding("[","]") ?: throw InvalidLink("Adresse VLESS invalide.")
+        if (uri.port !in 1..65535) throw InvalidLink("Port VLESS manquant ou invalide.")
+        if (uri.rawPath.orEmpty() !in setOf("","/")) throw InvalidLink("Indique le chemin dans le paramètre path.")
+        val uuid = uri.userInfo.orEmpty()
+        if (!uuid.matches(Regex("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")))
+            throw InvalidLink("UUID VLESS manquant ou invalide.")
+        fun unescape(s: String) = URLDecoder.decode(s.replace("+","%2B"), "UTF-8")
+        val params = mutableMapOf<String,String>()
+        for (pair in uri.rawQuery.orEmpty().split('&').filter { it.isNotEmpty() }) {
+            val key = when (val name = unescape(pair.substringBefore('=')).lowercase()) {
+                "network" -> "type"
+                "fingerprint" -> "fp"
+                "servername" -> "sni"
+                "allowinsecure", "allow_insecure" -> "insecure"
+                "type","host","sni","path","security","fp","encryption","insecure","headertype","flow","alpn" -> name
+                else -> throw InvalidLink("Option Xray inconnue. Utilise un lien VLESS WebSocket ou TCP.")
+            }
+            val decoded = unescape(pair.substringAfter('=',""))
+            require(decoded.none { it.isISOControl() })
+            val normalized = when (key) {
+                "insecure" -> when (decoded.lowercase()) {
+                    "1","yes","true" -> "1"
+                    "0","no","false","" -> "0"
+                    else -> throw InvalidLink("Option TLS non reconnue.")
+                }
+                "type" -> when (decoded.lowercase()) {
+                    "ws","websocket" -> "ws"
+                    "tcp","raw","" -> "tcp"
+                    else -> throw InvalidLink("Transport non pris en charge. Choisis WebSocket ou TCP.")
+                }
+                "security","fp","encryption","headertype","flow","alpn" -> decoded.lowercase()
+                else -> decoded
+            }
+            if (params.put(key,normalized)?.let { it != normalized } == true)
+                throw InvalidLink("Le lien contient deux valeurs contradictoires pour $key.")
+        }
+        val network = params["type"] ?: "tcp"
+        val security = params["security"].orEmpty().ifEmpty { "none" }
+        if (security !in setOf("tls","none")) throw InvalidLink("Sécurité non prise en charge. Utilise TLS ou none.")
+        if (listOf("flow","headertype","encryption").any { params[it].orEmpty() !in setOf("","none") })
+            throw InvalidLink("Ce mode de flux, d’en-tête ou de chiffrement VLESS est incompatible.")
+        if (params["alpn"].orEmpty() !in setOf("","none") &&
+            !(network == "ws" && "http/1.1" in params.getValue("alpn").split(',')))
+            throw InvalidLink("ALPN incompatible avec ce transport.")
+        val path = params["path"].orEmpty().ifBlank { "/" }
+        val fields = JSONObject().put("address",address).put("port",uri.port).put("uuid",uuid)
+            .put("network",network).put("security",security)
+            .put("path",if (path.startsWith('/')) path else "/$path")
+            .put("host",params["host"]).put("sni",params["sni"])
+            .put("fingerprint",params["fp"]?.takeUnless { it == "none" })
+        // A sharing preference is not authority to turn off certificate checks.
+        return Import(create(VpnProfileProtocol.VLESS,fields), params["insecure"] == "1")
     }
 }

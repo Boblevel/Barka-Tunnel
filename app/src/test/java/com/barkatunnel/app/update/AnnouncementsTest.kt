@@ -17,7 +17,7 @@ import org.robolectric.annotation.Config
 class AnnouncementsTest {
     @Test fun delayedPermissionAndRepeatedSync() {
         val c = RuntimeEnvironment.getApplication()
-        val manager = c.getSystemService(NotificationManager::class.java)
+        val manager = requireNotNull(c.getSystemService(NotificationManager::class.java))
         val data = JSONArray("""[{"id":2,"title":"Infos","message":"Bonjour"},{"id":3,"title":"Réseau","message":"OK"}]""")
         if (Build.VERSION.SDK_INT >= 33) {
             shadowOf(c).denyPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -34,6 +34,21 @@ class AnnouncementsTest {
         assertEquals(0,manager.activeNotifications.size)
         manager.cancelAll()
         Announcements.display(c, data)
+        assertEquals(0,manager.activeNotifications.size)
+    }
+    @Test fun backgroundSyncRetriesAfterFailureAndCoalescesSignals() {
+        val c = RuntimeEnvironment.getApplication()
+        val manager = requireNotNull(c.getSystemService(NotificationManager::class.java))
+        if (Build.VERSION.SDK_INT >= 33)
+            shadowOf(c).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val data = JSONArray("""[{"id":42,"title":"Infos","message":"Annonce de test"}]""")
+        var calls = 0
+        assertTrue(runCatching { Announcements.sync(c) { throw java.io.IOException() } }.isFailure)
+        Announcements.sync(c) { calls++; data }
+        assertEquals("announcement-42",manager.activeNotifications.single().tag)
+        manager.cancelAll()
+        Announcements.sync(c) { calls++; data }
+        assertEquals(1,calls)
         assertEquals(0,manager.activeNotifications.size)
     }
 }

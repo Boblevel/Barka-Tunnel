@@ -710,6 +710,7 @@ class BarkaVpnService : VpnService() {
                 if (now >= nextUpdateCheckAt) {
                     val power = getSystemService(android.os.PowerManager::class.java)
                     nextUpdateCheckAt = now + if (!power.isInteractive || power.isPowerSaveMode) 300_000L else 60_000L
+                    com.barkatunnel.app.update.AnnouncementSync.request(this)
                     val update = runCatching {
                         com.barkatunnel.app.backend.BarkaBackendClient(this)
                             .checkAppUpdate(com.barkatunnel.app.BuildConfig.VERSION_CODE.toLong(), socksPort(protocol))

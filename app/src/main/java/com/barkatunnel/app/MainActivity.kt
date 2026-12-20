@@ -183,6 +183,7 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
+            com.barkatunnel.app.update.AnnouncementSync.request(this)
             AppLogStore.add(this, "Permission de notification accordée.")
             if (::connectAction.isInitialized) connectAction()
         } else {
@@ -201,6 +202,7 @@ class MainActivity : AppCompatActivity() {
         AppLogStore.add(
             this,
             if (granted) {
+                com.barkatunnel.app.update.AnnouncementSync.request(this)
                 "Permission de notification des mises à jour accordée."
             } else {
                 "Permission de notification des mises à jour refusée."
