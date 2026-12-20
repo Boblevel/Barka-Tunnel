@@ -1109,15 +1109,16 @@ class MainActivity : AppCompatActivity() {
     private fun showCustomTime(): Boolean {
         if (selectedNetwork?.id != "custom_vpn") return false
         val remaining = customProfiles.remaining()
-        uiBinder.showAccessRemaining(when (remaining) {
+        val seconds = when (remaining) {
             null -> 0L
             Long.MAX_VALUE -> com.barkatunnel.app.ui.home.ConnectionTimeFormatter.UNLIMITED_SECONDS
             else -> remaining
-        })
+        }
+        uiBinder.showAccessRemaining(seconds, customDuration = true)
         accessStatus.text = when (remaining) {
-            null -> "Configure ton profil"
-            0L -> "Profil expiré"
-            else -> "Profil personnel"
+            null -> getString(R.string.bt_profile_setup)
+            0L -> getString(R.string.bt_profile_expired)
+            else -> getString(R.string.bt_profile_personal)
         }
         return true
     }
@@ -1515,7 +1516,7 @@ class MainActivity : AppCompatActivity() {
                 getString(R.string.trial_already_used)
             "L’essai gratuit n’est pas disponible sur cet appareil." ->
                 getString(R.string.trial_not_available_device)
-            else -> value
+            else -> profileMessage(value)
         }
     }
 

@@ -31,12 +31,28 @@ class HomeUiBinder(
         accessStatus.text = localizedAccessLabel(state.label)
     }
 
-    fun showAccessRemaining(seconds: Long) {
+    fun showAccessRemaining(seconds: Long, customDuration: Boolean = false) {
         accessRemainingTime.text = if (seconds == ConnectionTimeFormatter.UNLIMITED_SECONDS)
             accessRemainingTime.context.getString(R.string.access_unlimited)
+        else if (customDuration) customRemaining(seconds)
         else ConnectionTimeFormatter.formatRemaining(seconds)
         accessRemainingTime.setTextColor(com.barkatunnel.app.ui.BrandTheme.color(accessRemainingTime.context,
             if (seconds == ConnectionTimeFormatter.UNLIMITED_SECONDS) R.color.barka_unlimited else R.color.barka_text))
+    }
+
+    private fun customRemaining(seconds: Long): String {
+        val context = accessRemainingTime.context
+        val days = seconds / 86400
+        val hours = seconds / 3600 % 24
+        val minutes = seconds / 60 % 60
+        val rest = seconds % 60
+        return when {
+            days >= 30 -> context.getString(R.string.bt_profile_months, days / 30, days % 30, hours)
+            days > 0 -> context.getString(R.string.bt_profile_days, days, hours, minutes)
+            hours > 0 -> context.getString(R.string.bt_profile_hours, hours, minutes, rest)
+            minutes > 0 -> context.getString(R.string.bt_profile_mins, minutes, rest)
+            else -> context.getString(R.string.bt_profile_seconds, rest)
+        }
     }
 
     fun showConnection(state: HomeConnectionState) {

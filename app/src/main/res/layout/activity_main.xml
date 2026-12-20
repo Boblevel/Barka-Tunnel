@@ -51,7 +51,7 @@
             android:layout_width="44dp"
             android:layout_height="@dimen/home_header_action_height"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Créer, importer ou exporter un fichier .bt"
+            android:contentDescription="@string/bt_profile_document"
             android:src="@drawable/ic_bt_document"
             android:tint="#1266DF" />
 

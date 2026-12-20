@@ -20,7 +20,7 @@ internal class CustomProfileForm(private val context: Context, private val proto
         setPadding(dp(18),dp(4),dp(18),dp(16))
     }
     val content = ScrollView(context).apply { addView(box) }
-    val pasteButton = Button(context).apply { text = "Coller un lien VLESS"; isAllCaps = false }
+    val pasteButton = Button(context).apply { text = context.getString(R.string.bt_profile_paste); isAllCaps = false }
     private val notice = TextView(context).apply {
         setTextColor(context.getColor(R.color.barka_text_secondary))
         textSize = 14f
@@ -36,35 +36,35 @@ internal class CustomProfileForm(private val context: Context, private val proto
         if (xray) {
             box.addView(pasteButton)
             box.addView(notice)
-            section("Serveur VLESS")
-            field("address","Adresse du serveur")
-            field("port","Port du serveur")
-            field("uuid","Identifiant UUID")
-            section("Transport")
+            section(context.getString(R.string.bt_profile_server))
+            field("address",context.getString(R.string.bt_profile_address))
+            field("port",context.getString(R.string.bt_profile_port))
+            field("uuid",context.getString(R.string.bt_profile_uuid))
+            section(context.getString(R.string.bt_profile_transport))
             selector("network", listOf("WebSocket","TCP"))
-            field("host","Hôte HTTP")
-            field("path","Chemin WebSocket")
-            section("Sécurité")
-            selector("security", listOf("TLS · certificat vérifié","Sans TLS"))
-            field("sni","Nom du serveur TLS (SNI)")
-            field("fingerprint","Empreinte TLS (facultatif)")
+            field("host",context.getString(R.string.bt_profile_host))
+            field("path",context.getString(R.string.bt_profile_path))
+            section(context.getString(R.string.bt_profile_security))
+            selector("security", listOf(context.getString(R.string.bt_profile_tls),context.getString(R.string.bt_profile_no_tls)))
+            field("sni",context.getString(R.string.bt_profile_sni))
+            field("fingerprint",context.getString(R.string.bt_profile_fingerprint))
         } else {
-            section("Serveur SSH")
-            field("host","Hôte ou hôte:port")
-            field("port","Port SSH")
-            field("ssh_domain","Hôte de secours (facultatif)")
-            section("Compte SSH")
-            field("username","Utilisateur")
-            field("password","Mot de passe")
+            section(context.getString(R.string.bt_profile_ssh))
+            field("host",context.getString(R.string.bt_profile_ssh_host))
+            field("port",context.getString(R.string.bt_profile_ssh_port))
+            field("ssh_domain",context.getString(R.string.bt_profile_backup))
+            section(context.getString(R.string.bt_profile_account))
+            field("username",context.getString(R.string.bt_profile_username))
+            field("password",context.getString(R.string.bt_profile_password))
             if (protocol == VpnProfileProtocol.SLOWDNS) {
                 section("SlowDNS")
-                field("dns","Résolveur DNS")
-                field("nameserver","Domaine NS")
-                field("dns_public_key","Clé publique · 64 caractères hex")
+                field("dns",context.getString(R.string.bt_profile_resolver))
+                field("nameserver",context.getString(R.string.bt_profile_ns))
+                field("dns_public_key",context.getString(R.string.bt_profile_pubkey))
             } else {
-                section("Passerelle UDPGW")
-                field("udpgw_host","Adresse de la passerelle")
-                field("udpgw_port","Port UDPGW")
+                section(context.getString(R.string.bt_profile_gateway))
+                field("udpgw_host",context.getString(R.string.bt_profile_gateway_host))
+                field("udpgw_port",context.getString(R.string.bt_profile_gateway_port))
             }
         }
     }
@@ -144,8 +144,8 @@ internal class CustomProfileForm(private val context: Context, private val proto
         for ((key,spinner) in selectors) {
             spinner.setSelection(options.getValue(key).indexOf(data.optString(key,defaults.getValue(key)).lowercase()).coerceAtLeast(0))
         }
-        notice.text = if (ignoredInsecure) "Lien importé. Barka ignore la demande de désactivation du contrôle TLS. Le certificat doit couvrir le SNI."
-            else "Profil local sur cet appareil. Les identifiants sont masqués par défaut."
+        notice.text = if (ignoredInsecure) context.getString(R.string.bt_profile_ignored)
+            else context.getString(R.string.bt_profile_local)
         visibilityForTransport()
         content.scrollTo(0,0)
     }
@@ -162,12 +162,12 @@ internal class CustomProfileForm(private val context: Context, private val proto
             val error = when {
                 value.isEmpty() && key in setOf("ssh_domain","sni","path","fingerprint") -> null
                 value.isEmpty() && key == "host" && xray -> null
-                value.isEmpty() -> "Champ obligatoire"
-                key in setOf("port","udpgw_port") && (value.toIntOrNull() ?: 0) !in 1..65535 -> "Port entre 1 et 65535"
-                key == "dns_public_key" && !value.matches(Regex("[a-fA-F0-9]{64}")) -> "Clé attendue en 64 caractères hexadécimaux"
-                key == "uuid" && !value.matches(Regex("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")) -> "UUID VLESS invalide"
+                value.isEmpty() -> context.getString(R.string.bt_profile_required)
+                key in setOf("port","udpgw_port") && (value.toIntOrNull() ?: 0) !in 1..65535 -> context.getString(R.string.bt_profile_port_bounds)
+                key == "dns_public_key" && !value.matches(Regex("[a-fA-F0-9]{64}")) -> context.getString(R.string.bt_profile_hex)
+                key == "uuid" && !value.matches(Regex("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")) -> context.getString(R.string.bt_profile_bad_uuid)
                 key in setOf("address","host","dns","nameserver","sni","ssh_domain","udpgw_host") &&
-                    !value.matches(Regex("[a-zA-Z0-9:][a-zA-Z0-9.:_-]{0,252}")) -> "Indique un hôte sans protocole ni chemin"
+                    !value.matches(Regex("[a-zA-Z0-9:][a-zA-Z0-9.:_-]{0,252}")) -> context.getString(R.string.bt_profile_host_hint)
                 else -> null
             }
             if (error != null) {
@@ -179,7 +179,7 @@ internal class CustomProfileForm(private val context: Context, private val proto
             data.put(key,value)
         }
         return runCatching { CustomConfig.create(protocol,data) }.getOrElse {
-            Toast.makeText(context,"Vérifie les valeurs et la longueur des champs.",Toast.LENGTH_LONG).show()
+            Toast.makeText(context,context.getString(R.string.bt_profile_check),Toast.LENGTH_LONG).show()
             null
         }
     }

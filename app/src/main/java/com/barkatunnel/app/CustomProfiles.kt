@@ -43,7 +43,7 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
         val bytes = pendingFile
         pendingFile=null
         if(uri==null) return@registerForActivityResult
-        if(bytes==null) { info("Relance l’export du fichier."); return@registerForActivityResult }
+        if(bytes==null) { info(activity.getString(R.string.bt_profile_retry_export)); return@registerForActivityResult }
         Thread {
             val ok = runCatching {
                 require(uri.scheme == "content")
@@ -51,12 +51,12 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
                     it.write(bytes)
                 }
             }.isSuccess
-            activity.runOnUiThread { info(if (ok) "Fichier .bt exporté." else "Écriture impossible.") }
+            activity.runOnUiThread { info(if (ok) activity.getString(R.string.bt_profile_exported) else activity.getString(R.string.bt_profile_write_error)) }
         }.start()
     }
 
-    private fun invalid(error: Throwable) = info((error as? CustomConfig.InvalidLink)?.reason
-        ?: "Import impossible. Vérifie le fichier .bt ou le lien VLESS WebSocket ou TCP.")
+    private fun invalid(error: Throwable) = info((error as? CustomConfig.InvalidLink)?.reason?.let { reason -> activity.profileMessage(reason) }
+        ?: activity.getString(R.string.bt_profile_invalid_import))
     private fun preview(result: CustomConfig.Import) =
         edit(result.profile.protocol,CustomConfig.editable(result.profile),result.ignoredInsecure)
     private var pendingFile: ByteArray? = null
@@ -72,8 +72,8 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
                 putBoolean("android.content.extra.IS_SENSITIVE",true)
             }
             clipboard.setPrimaryClip(clip)
-            info("Copié.")
-        }.onFailure { info("Copie impossible.") }
+            info(activity.getString(R.string.bt_profile_copied))
+        }.onFailure { info(activity.getString(R.string.bt_profile_copy_error)) }
     }
     private fun ask(title: String, action: (String)->Unit) {
         val input=EditText(activity).apply {
@@ -81,30 +81,32 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
             inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setText(paste().trim().takeIf { it.matches(Regex("BT-[A-Za-z0-9_-]{22}")) }.orEmpty())
         }
-        dialog().setTitle(title).setView(input).setNegativeButton("Annuler",null)
-            .setPositiveButton("Importer") { _,_->action(input.text.toString().trim()) }.show()
+        dialog().setTitle(title).setView(input).setNegativeButton(activity.getString(R.string.bt_profile_cancel),null)
+            .setPositiveButton(activity.getString(R.string.bt_profile_import)) { _,_->action(input.text.toString().trim()) }.show()
     }
     private fun ready() = !activity.isFinishing && !activity.isDestroyed
     private var busy=false
     private fun <T> background(error: String, task: ()->T, done: (T)->Unit) {
-        if(busy) { info("Transfert déjà en cours."); return }
+        if(busy) { info(activity.getString(R.string.bt_profile_busy)); return }
         busy=true
         Thread {
             val result=runCatching(task)
             activity.runOnUiThread {
                 busy=false
-                if(ready())result.fold(done) { info((it as? CustomConfig.InvalidLink)?.reason ?: error) }
+                if(ready())result.fold(done) { info((it as? CustomConfig.InvalidLink)?.reason?.let { reason -> activity.profileMessage(reason) } ?: error) }
             }
         }.start()
     }
     private fun receive(p: VpnProfile) {
         if(p.customRules.isEmpty()) { preview(CustomConfig.Import(p)); return }
         val rules=CustomShare.rules(p)
-        val until=if(rules.deadline==0L) "Illimité" else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(rules.deadline*1000L))
-        dialog().setTitle("Profil verrouillé").setMessage("Validité · "+until+"\nLe profil personnel actif sera remplacé.")
-            .setNegativeButton("Annuler",null).setPositiveButton("Importer") { _,_->
+        val until=if(rules.deadline==0L) activity.getString(R.string.bt_profile_forever) else java.text.DateFormat.getDateTimeInstance(
+            java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT, activity.profileLocale()
+        ).format(java.util.Date(rules.deadline*1000L))
+        dialog().setTitle(activity.getString(R.string.bt_profile_protected)).setMessage(activity.getString(R.string.bt_profile_replace,until))
+            .setNegativeButton(activity.getString(R.string.bt_profile_cancel),null).setPositiveButton(activity.getString(R.string.bt_profile_import)) { _,_->
                 runCatching { rules.verify(activity);store.save(p) }.onSuccess { activeClock=null;selected() }
-                    .onFailure { info((it as? CustomConfig.InvalidLink)?.reason ?: "Import impossible.") }
+                    .onFailure { info((it as? CustomConfig.InvalidLink)?.reason?.let { reason -> activity.profileMessage(reason) } ?: activity.getString(R.string.bt_profile_import_error)) }
             }.show()
     }
     private fun readText(text: String) {
@@ -112,16 +114,16 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
             val json=if(text.trimStart().startsWith("{")) JSONObject(text) else null
             if(json?.optString("format")==CustomShare.FORMAT) {
                 val blob=requireNotNull(json).getString("blob")
-                ask("Clé du fichier .bt") { code->
-                    background("Clé incorrecte ou fichier altéré.",{
+                ask(activity.getString(R.string.bt_profile_file_key)) { code->
+                    background(activity.getString(R.string.bt_profile_key_error),{
                         CustomShare.unseal(code,blob).also { CustomShare.rules(it).verify(activity) }
                     },::receive)
                 }
             } else preview(CustomConfig.read(text))
         }.onFailure(::invalid)
     }
-    private fun importCloud() = ask("Importer un Cloud") { code->
-        background("Code incorrect, expiré ou serveur indisponible.",{
+    private fun importCloud() = ask(activity.getString(R.string.bt_profile_import_cloud)) { code->
+        background(activity.getString(R.string.bt_profile_cloud_error),{
             val data=BarkaBackendClient(activity).importCustom(CustomShare.lookup(code))
             CustomShare.unseal(code,data.getString("blob")).also { CustomShare.rules(it).verify(activity,data.getLong("now")) }
         },::receive)
@@ -129,10 +131,10 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
     private fun sendFile(name: String, bytes: ByteArray, share: Boolean) {
         if(!share) {
             pendingFile=bytes
-            runCatching { save.launch(name) }.onFailure { pendingFile=null;info("Sélecteur de fichiers indisponible.") }
+            runCatching { save.launch(name) }.onFailure { pendingFile=null;info(activity.getString(R.string.bt_profile_picker_error)) }
             return
         }
-        background("Partage indisponible.",{
+        background(activity.getString(R.string.bt_profile_share_error),{
             val root=java.io.File(activity.cacheDir,"bt-share")
             root.mkdirs()
             root.listFiles()?.filter { it.lastModified()<System.currentTimeMillis()-86400000L }?.forEach { it.deleteRecursively() }
@@ -143,7 +145,7 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
         }) { uri->
             val send=Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM,uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            runCatching { activity.startActivity(Intent.createChooser(send,"Partager le fichier .bt")) }.onFailure { info("Partage indisponible.") }
+            runCatching { activity.startActivity(Intent.createChooser(send,activity.getString(R.string.bt_profile_share_file))) }.onFailure { info(activity.getString(R.string.bt_profile_share_error)) }
         }
     }
     private fun export(p: VpnProfile,cloud: Boolean) {
@@ -151,17 +153,17 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
             if(!cloud&&!rules.protected) {
                 sendFile(name,CustomConfig.export(p).toByteArray(),share)
             } else {
-                background("Création impossible. Vérifie la connexion et la disponibilité du service.",{
+                background(activity.getString(R.string.bt_profile_create_error),{
                     val packet=CustomShare.seal(p,rules)
                     if(cloud) BarkaBackendClient(activity).publishCustom(JSONObject().put("lookup",CustomShare.lookup(packet.code))
                         .put("blob",packet.blob).put("minutes",ttl)).getLong("deadline")
                     packet
                 }) { packet->
-                    val message=if(cloud) "Import disponible pendant "+ttl+" min. Transmets ce code en privé."
-                        else "Conserve cette clé. Envoie-la séparément au destinataire du fichier."
-                    dialog().setTitle(if(cloud) "Code Cloud" else "Clé du fichier .bt")
-                        .setMessage(message+"\n\n"+packet.code).setNegativeButton("Fermer",null)
-                        .setPositiveButton(if(cloud) "Copier" else "Copier et continuer") { _,_->
+                    val message=if(cloud) activity.getString(R.string.bt_profile_cloud_ready,ttl)
+                        else activity.getString(R.string.bt_profile_keep_key)
+                    dialog().setTitle(if(cloud) activity.getString(R.string.bt_profile_code) else activity.getString(R.string.bt_profile_file_key))
+                        .setMessage(message+"\n\n"+packet.code).setNegativeButton(activity.getString(R.string.bt_profile_close),null)
+                        .setPositiveButton(if(cloud) activity.getString(R.string.bt_profile_copy) else activity.getString(R.string.bt_profile_continue)) { _,_->
                             copy(packet.code)
                             if(!cloud) sendFile(name,packet.file().toByteArray(),share)
                         }.show()
@@ -170,21 +172,25 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
         }
     }
     fun transfers() {
-        dialog().setTitle("CUSTOM VPN").setItems(arrayOf("Import config et profil","Ouvrir un fichier .bt",
-            "Exporter en fichier .bt","Créer un Cloud","Importer un Cloud","Copier config",
-            "Créer ou modifier un profil","Copier mon HWID")) { _,i->
+        val entries = intArrayOf(
+            R.string.bt_profile_import_config, R.string.bt_profile_open,
+            R.string.bt_profile_export, R.string.bt_profile_create_cloud,
+            R.string.bt_profile_import_cloud, R.string.bt_profile_copy_config,
+            R.string.bt_profile_edit, R.string.bt_profile_copy_hwid
+        ).map { activity.getString(it) }.toTypedArray()
+        dialog().setTitle("CUSTOM VPN").setItems(entries) { _,i->
             when(i) {
                 0 -> readText(paste())
                 1 -> open.launch(arrayOf("*/*"))
                 4 -> importCloud()
                 6 -> choose()
-                7 -> CustomShare.device(activity).let { if(it.isEmpty()) info("HWID indisponible.") else copy(it) }
+                7 -> CustomShare.device(activity).let { if(it.isEmpty()) info(activity.getString(R.string.bt_profile_hwid_error)) else copy(it) }
                 else -> {
                     val p=active()
-                    if(p==null) info("Enregistre un profil CUSTOM VPN avant de l’exporter.")
-                    else if(p.customRules.isNotEmpty()) info("Profil verrouillé. Copie et export interdits.")
-                    else if(i==5) dialog().setTitle("Copier config").setMessage("Cette copie contient les identifiants en clair.")
-                        .setNegativeButton("Annuler",null).setPositiveButton("Copier") { _,_->copy(CustomConfig.export(p)) }.show()
+                    if(p==null) info(activity.getString(R.string.bt_profile_save_first))
+                    else if(p.customRules.isNotEmpty()) info(activity.getString(R.string.bt_profile_no_export))
+                    else if(i==5) dialog().setTitle(activity.getString(R.string.bt_profile_copy_config)).setMessage(activity.getString(R.string.bt_profile_plaintext))
+                        .setNegativeButton(activity.getString(R.string.bt_profile_cancel),null).setPositiveButton(activity.getString(R.string.bt_profile_copy)) { _,_->copy(CustomConfig.export(p)) }.show()
                     else export(p,i==3)
                 }
             }
@@ -194,7 +200,7 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
     fun choose() {
         val current = active()
         val options = CustomConfig.labels.values.toMutableList()
-        if (current != null) options.add(0,"Utiliser · ${CustomConfig.labels[current.protocol]}")
+        if (current != null) options.add(0,activity.getString(R.string.bt_profile_use,CustomConfig.labels.getValue(current.protocol)))
         dialog().setTitle("CUSTOM VPN").setItems(options.toTypedArray()) { _, index ->
             if (current != null && index == 0) selected()
             else {
@@ -212,20 +218,20 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
             runCatching {
                 val result = CustomConfig.read(paste())
                 if (result.profile.protocol != protocol)
-                    throw CustomConfig.InvalidLink("Le profil collé ne correspond pas à Xray.")
+                    throw CustomConfig.InvalidLink(activity.getString(R.string.bt_profile_wrong_type))
                 editor.fill(CustomConfig.editable(result.profile),result.ignoredInsecure)
             }.onFailure(::invalid)
         }
         val form = dialog().setTitle(CustomConfig.labels.getValue(protocol))
-            .setView(editor.content).setNegativeButton("Annuler",null)
-            .setPositiveButton("Enregistrer",null).create()
+            .setView(editor.content).setNegativeButton(activity.getString(R.string.bt_profile_cancel),null)
+            .setPositiveButton(activity.getString(R.string.bt_profile_save),null).create()
         form.show()
         form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val p = editor.validated() ?: return@setOnClickListener
             runCatching {
                 store.save(p.copy(networkId="custom_${protocol.name}"))
                 store.save(p)
-            }.onSuccess { activeClock=null; form.dismiss(); selected() }.onFailure { info("Enregistrement sécurisé impossible.") }
+            }.onSuccess { activeClock=null; form.dismiss(); selected() }.onFailure { info(activity.getString(R.string.bt_profile_save_error)) }
         }
     }
 }
