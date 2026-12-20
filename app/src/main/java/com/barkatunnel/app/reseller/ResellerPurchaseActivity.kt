@@ -88,7 +88,7 @@ class ResellerPurchaseActivity : AppCompatActivity() {
         }
     }
 
-    override fun onResume() { super.onResume(); if (!::state.isInitialized || isFinishing) return; resumed=true; renderPrices(); priceListener=PricingStore.listen(this) { runOnUiThread { renderPrices() } }; polls=0; returningFromCheckout=state.optString("reference").isNotBlank() && !intent.getBooleanExtra("payment_return", false); intent.removeExtra("payment_return"); refresh() }
+    override fun onResume() { super.onResume(); if (!::state.isInitialized || isFinishing) return; resumed=true; renderPrices(); priceListener=PricingStore.listen(this) { runOnUiThread { renderPrices() } }; PricingSync.refresh(this); polls=0; returningFromCheckout=state.optString("reference").isNotBlank() && !intent.getBooleanExtra("payment_return", false); intent.removeExtra("payment_return"); refresh() }
     override fun onPause() { priceListener?.let { PricingStore.unlisten(this,it) }; priceListener=null; resumed=false; handler.removeCallbacksAndMessages(null); super.onPause() }
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
 

@@ -9,16 +9,31 @@ import com.barkatunnel.app.vpnc6.BarkaVpnService
 import java.net.InetAddress
 
 class VpnShareService : Service() {
-    data class State(val address: String, val port: Int)
+    data class State(val address: String, val port: Int,
+                     val stats: VpnShareProxy.Stats? = null, val reconnecting: Boolean = false)
     private var proxy: VpnShareProxy? = null
     private val handler = Handler(Looper.getMainLooper())
     private var socksPort: Int? = null
     private var epoch = 0L
+    private var pausedAt = 0L
+    private var profile: String? = null
     private fun vpnAlive() = socksPort != null && BarkaVpnService.connectedSocksPort() == socksPort &&
         BarkaVpnService.connectionSnapshot().connectedAtElapsedMs == epoch
     private val monitor = object : Runnable {
         override fun run() {
-            if (!vpnAlive()) { stopSelf(); return }
+            val server = proxy ?: return
+            val snapshot = BarkaVpnService.connectionSnapshot()
+            if (!server.running) { error = R.string.tools_share_failed; stopSelf(); return }
+            val waiting = snapshot.state == BarkaVpnService.RuntimeConnectionState.CONNECTING
+            if (epoch != snapshot.connectedAtElapsedMs || profile != snapshot.profileName ||
+                (!waiting && !vpnAlive())) { stopSelf(); return }
+            // Only allow recovery within the original VPN session. Never use the direct network.
+            if (waiting) {
+                val now = SystemClock.elapsedRealtime()
+                if (pausedAt == 0L) { pausedAt = now; server.closeClients() }
+                if (now - pausedAt >= 45_000L) { stopSelf(); return }
+            } else pausedAt = 0L
+            state = state?.copy(stats = server.stats(), reconnecting = waiting)
             handler.postDelayed(this, 1000L)
         }
     }
@@ -38,12 +53,18 @@ class VpnShareService : Service() {
             .setContentIntent(open).setOngoing(true).addAction(0, getString(R.string.tools_stop), stop).build())
         try {
             socksPort = BarkaVpnService.connectedSocksPort()
-            epoch = BarkaVpnService.connectionSnapshot().connectedAtElapsedMs
+            val snapshot = BarkaVpnService.connectionSnapshot()
+            epoch = snapshot.connectedAtElapsedMs
+            profile = snapshot.profileName
             check(vpnAlive())
             val address = InetAddress.getByName(requireNotNull(intent.getStringExtra("address")))
-            proxy = VpnShareProxy(address, socksPort!!, ::vpnAlive).also { it.start() }
-            state = State(address.hostAddress!!, proxy!!.port)
+            val server = VpnShareProxy(address, socksPort!!, ::vpnAlive)
+            proxy = server
+            server.start()
+            state = State(address.hostAddress!!, server.port, server.stats())
             handler.post(monitor)
+        } catch (_: java.net.BindException) {
+            error = R.string.share_bind_error; stopSelf()
         } catch (_: Exception) { error = R.string.tools_share_failed; stopSelf() }
         return START_NOT_STICKY
     }

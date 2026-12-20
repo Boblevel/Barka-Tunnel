@@ -201,6 +201,7 @@ class DraftSave(BaseModel):
 
 class DraftApply(BaseModel):
     revision: str = Field(min_length=64, max_length=64)
+    confirm_uncovered_sni: str | None = Field(default=None, min_length=1, max_length=253)
     network_ids: list[str] | None = Field(default=None, min_length=1, max_length=len(EXPECTED_PROTOCOL))
 
 
@@ -300,8 +301,7 @@ def save_draft(body: DraftSave, response: Response):
             raise HTTPException(404, "Profil introuvable.")
         if row["protocol"] != payload["protocol"]:
             payload = _validate(payload, switched=True)
-        # A held draft has no publishable base, including after a server rollback.
-        entry = {"base_version": None if uncovered else row["version"], "profile": payload}
+        entry = {"base_version": row["version"], "profile": payload}
         if uncovered:
             entry["sni_uncovered"] = True
         drafts[payload["network_id"]] = entry
@@ -326,7 +326,14 @@ def apply_drafts(body: DraftApply, response: Response):
             if network_id not in selected:
                 continue
             if draft.get("sni_uncovered"):
-                raise HTTPException(409, "MOOV PASS TIKTOK • SNI non couvert. Le domaine reste enregistré. Vérifiez le certificat et enregistrez à nouveau avant publication. Aucun changement appliqué.")
+                profile = draft["profile"]
+                if draft.get("base_version") is None:
+                    raise HTTPException(409, "Ancien brouillon MOOV PASS TIKTOK. Cliquez sur Enregistrer une fois avant de publier.")
+                # Acknowledge this exact saved hostname. The Android TLS checks are unchanged.
+                if (network_id != "moov_tiktok" or profile["protocol"] != "SSH_TLS"
+                        or not body.confirm_uncovered_sni
+                        or body.confirm_uncovered_sni != profile["config"].get("sni")):
+                    raise HTTPException(409, "MOOV PASS TIKTOK • Confirmez le SNI non couvert avant publication.")
             if versions.get(network_id) != draft["base_version"]:
                 raise HTTPException(409, "Un profil publié a changé. Enregistrez à nouveau son brouillon avant de valider.")
             current = next(row for row in rows if row["network_id"] == network_id)

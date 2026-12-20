@@ -70,6 +70,7 @@ class SubscriptionActivity : AppCompatActivity() {
         paymentPollAttempts = 0
         syncPendingPlan()
         priceListener = PricingStore.listen(this) { runOnUiThread { renderPrices() } }
+        PricingSync.refresh(this)
         checkPendingPayment()
     }
 

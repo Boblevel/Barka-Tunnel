@@ -211,7 +211,7 @@ def test_required_fingerprint_and_rotation(env, monkeypatch):
         assert before == ok
 
 
-def test_moov_sni_mismatch_is_retained_only_in_the_draft(env, monkeypatch):
+def test_moov_sni_publication_requires_explicit_confirmation(env, monkeypatch):
     from app import vpn_drafts as api
     from app import vpn_profiles as vpn
     net = "moov_tiktok"
@@ -261,6 +261,16 @@ def test_moov_sni_mismatch_is_retained_only_in_the_draft(env, monkeypatch):
         err.verify_code = 10
         assert save("expired.example.net").status_code == 400
         assert moov(c.get(route).json()["profiles"]) == draft
+        assert publish(saved, confirm_uncovered_sni="wrong.example.org").status_code == 409
+        assert moov(vpn.list_admin_profiles()) == before
+        err.verify_code = 62
+        assert publish(saved, network_ids=[net], confirm_uncovered_sni=other).status_code == 200
+        live = moov(vpn.list_admin_profiles())
+        assert live["config"] == dict(before["config"], sni=other)
+        assert publish(saved, confirm_uncovered_sni=other).status_code == 409
+        grouped = save("another.example.org")
+        assert publish(grouped, confirm_uncovered_sni="another.example.org").status_code == 200
+        assert moov(vpn.list_admin_profiles())["config"]["sni"] == "another.example.org"
         probe.side_effect = None
         ready = save(other)
         assert not moov(ready.json()["profiles"]).get("sni_uncovered")

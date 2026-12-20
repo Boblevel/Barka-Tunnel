@@ -24,3 +24,20 @@ for(const name of ['admin','reseller']){
  assert.match(s,/if\(el.querySelector\(':scope > \.category-icon'\)\)return/);
 }
 console.log('LOT61: single editor, retained input, account isolation and all scripts parse OK');
+const offers=values=>({options:values.map(value=>({value,textContent:value}))});
+fields.subscriptionPlan=offers(['24h','1w','2w','1m','3m','custom','unlimited']);
+fields.resellerQuota=offers(['30','70']);
+vm.runInContext(src.slice(src.indexOf('const pricingLabels='),src.indexOf('async function refreshOfferPrices()')),ctx);
+const prices={'24h':424,'1w':814,'2w':980,'1m':1577,'3m':3841,reseller_1m:4217,reseller_2m:7560};
+ctx.renderOfferPrices({revision:2,server_time:100,prices});
+ctx.renderOfferPrices({revision:1,server_time:105,prices:{}});
+for(const option of fields.subscriptionPlan.options.slice(0,5)){
+ assert.equal(option.textContent.split(' — ')[1],prices[option.value].toLocaleString('fr-FR')+' XOF');
+}
+assert.equal(fields.subscriptionPlan.options[5].textContent,'custom');
+assert.equal(fields.subscriptionPlan.options[6].textContent,'unlimited');
+for(const [index,amount] of [4217,7560].entries()){
+ assert(fields.resellerQuota.options[index].textContent.endsWith(amount.toLocaleString('fr-FR')+' XOF'));
+}
+ctx.renderOfferPrices({revision:2,server_time:101,prices:{...prices,'1w':333}});
+assert.equal(fields.subscriptionPlan.options[1].textContent,'1 semaine — 333 XOF');

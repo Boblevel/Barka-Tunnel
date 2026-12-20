@@ -166,10 +166,24 @@ def public_reseller_account(row) -> dict:
     return _public_account(row)
 
 
+def find_reseller_by_name(cx, username: str):
+    key = username.strip().lower()
+    # Use the existing index first. SQLite lower() only maps ASCII characters.
+    row = cx.execute(
+        "SELECT * FROM reseller_accounts WHERE lower(username)=? AND deleted_at IS NULL", (key,)
+    ).fetchone()
+    if row is not None:
+        return row
+    cx.create_function("barka_lower", 1, str.lower)
+    return cx.execute(
+        "SELECT * FROM reseller_accounts WHERE deleted_at IS NULL AND barka_lower(username)=?", (key,)
+    ).fetchone()
+
+
 def create_reseller(username: str, expires_at: datetime, quota_limit: int = 30) -> dict:
     if type(quota_limit) is not int or quota_limit not in (30, 70):
         raise ValueError("Choisissez 30 ou 70 codes par mois.")
-    normalized_username = username.strip().lower()
+    display_name = username.strip()
     expiry = _expiry_timestamp(expires_at)
     nonce = "v2:" + secrets.token_hex(32)
     password = _recoverable_password(nonce)
@@ -179,6 +193,8 @@ def create_reseller(username: str, expires_at: datetime, quota_limit: int = 30) 
 
     try:
         with transaction() as cx:
+            if find_reseller_by_name(cx, display_name) is not None:
+                raise ValueError("Ce nom d'utilisateur existe déjà.")
             cursor = cx.execute(
                 """
                 INSERT INTO reseller_accounts(
@@ -187,7 +203,7 @@ def create_reseller(username: str, expires_at: datetime, quota_limit: int = 30) 
                 ) VALUES(?,?,?,'active',?,?,?,?)
                 """,
                 (
-                    normalized_username,
+                    display_name,
                     _encode(digest),
                     _encode(salt),
                     expiry,
@@ -345,16 +361,9 @@ def _verify_password(password: str, row) -> bool:
 
 
 def login_reseller(username: str, password: str, client_ip: str | None = None) -> dict:
-    normalized_username = username.strip().lower()
     cx = connect()
     try:
-        row = cx.execute(
-            """
-            SELECT * FROM reseller_accounts
-            WHERE lower(username)=? AND deleted_at IS NULL
-            """,
-            (normalized_username,),
-        ).fetchone()
+        row = find_reseller_by_name(cx, username)
     finally:
         cx.close()
 

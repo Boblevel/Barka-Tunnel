@@ -519,6 +519,23 @@ def test_admin_stats_reset_preserves_access_and_known_devices(tmp_path):
     assert admin_ops.admin_stats_extended()["devices"] == 1
 
 
+def test_reseller_name_keeps_case_and_uses_same_login(tmp_path):
+    import pytest
+    db, _ = load_modules(tmp_path)
+    import app.resellers as resellers
+    importlib.reload(resellers)
+    from app.models import AdminResellerCreateRequest
+    expires = datetime.now(timezone.utc) + timedelta(days=2)
+    body = AdminResellerCreateRequest(username="  Équipe RHAFF  ", expires_at=expires)
+    account = resellers.create_reseller(body.username, expires)
+    assert account["username"] == "Équipe RHAFF"
+    assert resellers.list_resellers()[0]["username"] == account["username"]
+    with pytest.raises(ValueError, match="existe déjà"):
+        resellers.create_reseller("équipe rhaff", expires)
+    session = resellers.login_reseller("éQUIPE rhAff", account["password"])
+    assert resellers.require_reseller("Bearer " + session["token"])["id"] == account["id"]
+
+
 def test_reseller_credentials_sessions_origin_and_freeze_preserve_code(tmp_path):
     db, services = load_modules(tmp_path)
     import app.resellers as resellers
@@ -528,7 +545,7 @@ def test_reseller_credentials_sessions_origin_and_freeze_preserve_code(tmp_path)
         "Vendeur.01",
         datetime.now(timezone.utc) + timedelta(days=2),
     )
-    assert account["username"] == "vendeur.01"
+    assert account["username"] == "Vendeur.01"
     assert len(account["password"]) == 8
     assert account["panel_url"] == "https://api.test.local/reseller"
 
@@ -551,7 +568,7 @@ def test_reseller_credentials_sessions_origin_and_freeze_preserve_code(tmp_path)
     item = resellers.list_reseller_codes(account["id"])[0]
     assert item["code"] == code
     assert item["source_type"] == "REVENDEUR"
-    assert item["reseller_username"] == "vendeur.01"
+    assert item["reseller_username"] == "Vendeur.01"
     assert item["code_type"] == "subscription"
 
     frozen = resellers.freeze_reseller(account["id"])

@@ -8,5 +8,9 @@
     <string name="ip_alert_requested">IP Finder • طُلب من Android الاهتزاز مرة واحدة. هذا لا يؤكد حدوث الاهتزاز فعليًا.</string>
     <string name="ip_alert_failed">IP Finder • تعذر طلب الاهتزاز: %1$s.</string>
     <string name="ip_alert_notification_failed">IP Finder • تعذر إرسال إشعار النجاح: %1$s.</string>
+    <string name="share_wait_pc">المشاركة نشطة • لم تصل طلبات بعد. تأكد من ضبط الوكيل اليدوي في الكمبيوتر على هذا العنوان والمنفذ.</string>
+    <string name="share_results">الطلبات %1$d • الاتصالات الناجحة %2$d\nالإخفاقات %3$d • حالات الازدحام %4$d</string>
+    <string name="share_recover">المشاركة متوقفة مؤقتًا أثناء إعادة الاتصال بالشبكة الخاصة.</string>
+    <string name="share_bind_error">العنوان غير متاح أو المنفذ 8080 مشغول. تحقق من نقطة الاتصال وتطبيقات المشاركة الأخرى.</string>
 </resources>
 

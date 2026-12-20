@@ -185,7 +185,7 @@ class AdminResellerCreateRequest(BaseModel):
     def clean_reseller_username(cls, value: str) -> str:
         if not isinstance(value, str):
             raise ValueError("Le nom doit être du texte.")
-        value = value.strip().lower()
+        value = value.strip()
         if not value or any(ord(c) < 32 or ord(c) == 127 for c in value):
             raise ValueError("Indiquez un nom non vide, sur une seule ligne.")
         return value

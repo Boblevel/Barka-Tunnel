@@ -113,7 +113,7 @@ def account(body: OwnerRequest, response: Response):
 def restore(body: RestoreRequest, response: Response):
     response.headers['Cache-Control']='no-store'
     with transaction() as cx:
-        row=cx.execute('SELECT * FROM reseller_accounts WHERE lower(username)=? AND deleted_at IS NULL',(body.username.strip().lower(),)).fetchone()
+        row=resellers.find_reseller_by_name(cx, body.username)
         valid = resellers._verify_password(body.password,row) if row else False
         if not row:
             resellers._password_digest(body.password,b'\0'*16)

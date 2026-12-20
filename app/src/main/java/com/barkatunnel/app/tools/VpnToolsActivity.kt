@@ -92,8 +92,9 @@ class VpnToolsActivity : AppCompatActivity() {
         epoch = BarkaVpnService.connectionSnapshot().connectedAtElapsedMs
         if (isShare && !vpnAlive()) { status.setText(R.string.tools_vpn_required); return }
         if (isShare) {
+            val chosen = localAddresses.getOrNull(addresses.selectedItemPosition)
             refreshAddresses()
-            val selected = localAddresses.getOrNull(addresses.selectedItemPosition)
+            val selected = localAddresses.firstOrNull { it == chosen }
             if (selected == null) { status.setText(R.string.share_address_unavailable); return }
             try {
                 ContextCompat.startForegroundService(this, Intent(this, VpnShareService::class.java)
@@ -148,7 +149,15 @@ class VpnToolsActivity : AppCompatActivity() {
         findViewById<View>(R.id.shareDetails).visibility = if (current == null) View.GONE else View.VISIBLE
         findViewById<TextView>(R.id.shareAddress).text = current?.address.orEmpty()
         findViewById<TextView>(R.id.sharePort).text = current?.port?.toString().orEmpty()
-        status.setText(if (current != null) R.string.share_active else VpnShareService.error ?: R.string.tools_ready)
+        val stats = current?.stats
+        val message = when {
+            current == null -> getString(VpnShareService.error ?: R.string.tools_ready)
+            current.reconnecting -> getString(R.string.share_recover)
+            stats == null || stats.requests == 0 -> getString(R.string.share_wait_pc)
+            else -> getString(R.string.share_active) + "\n" + getString(R.string.share_results,
+                stats.requests, stats.connected, stats.failed, stats.saturated)
+        }
+        if (status.text.toString() != message) status.text = message
     }
     override fun onResume() {
         super.onResume()

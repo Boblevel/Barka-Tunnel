@@ -8,5 +8,9 @@
     <string name="ip_alert_requested">IP Finder • Vibration demandée à Android (une impulsion). Cela ne confirme pas son exécution matérielle.</string>
     <string name="ip_alert_failed">IP Finder • Échec de la demande de vibration : %1$s.</string>
     <string name="ip_alert_notification_failed">IP Finder • Échec de la notification de réussite : %1$s.</string>
+    <string name="share_wait_pc">Partage actif • Aucune demande reçue. Vérifiez que le proxy manuel du PC utilise cette adresse et ce port.</string>
+    <string name="share_results">Demandes reçues %1$d • Connexions établies %2$d\nÉchecs %3$d • Saturations %4$d</string>
+    <string name="share_recover">Partage en pause pendant la reconnexion du VPN.</string>
+    <string name="share_bind_error">Adresse indisponible ou port 8080 déjà utilisé. Vérifiez le point d’accès et les autres applications de partage.</string>
 </resources>
 

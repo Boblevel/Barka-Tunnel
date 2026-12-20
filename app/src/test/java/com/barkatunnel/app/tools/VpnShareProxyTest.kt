@@ -60,7 +60,10 @@ class VpnShareProxyTest {
     @Test fun passwordFreeHandlerOnLoopback() {
         exerciseRelay(loopback, false)
     }
-    private fun exerciseRelay(address: InetAddress, useListener: Boolean) {
+    @Test fun browserPreconnectionsDoNotBlockTheNextTunnel() {
+        exerciseRelay(loopback, true, 10)
+    }
+    private fun exerciseRelay(address: InetAddress, useListener: Boolean, idleCount: Int = 0) {
         val executor = Executors.newFixedThreadPool(2)
         try {
             ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { socks ->
@@ -98,16 +101,26 @@ class VpnShareProxyTest {
                         }
                         local.localPort
                     }
-                    Socket(Proxy.NO_PROXY).use { client ->
-                        client.connect(InetSocketAddress(address, port), 4000)
-                        client.soTimeout = 4000
-                        client.getOutputStream().write(("CONNECT does-not-exist.invalid:443 HTTP/1.1"+
-                            "\r\n\r\n").toByteArray())
-                        assertTrue(header(client).startsWith("HTTP/1.1 200"))
-                        client.getOutputStream().write("ping".toByteArray())
-                        val reply = ByteArray(4); java.io.DataInputStream(client.getInputStream()).readFully(reply)
-                        assertEquals("ping", String(reply))
-                    }
+                    val idle = mutableListOf<Socket>()
+                    try {
+                        repeat(idleCount) {
+                            val socket = Socket(Proxy.NO_PROXY)
+                            idle.add(socket)
+                            socket.connect(InetSocketAddress(address, port), 4000)
+                        }
+                        Socket(Proxy.NO_PROXY).use { client ->
+                            client.connect(InetSocketAddress(address, port), 4000)
+                            client.soTimeout = 4000
+                            client.getOutputStream().write(("CONNECT does-not-exist.invalid:443 HTTP/1.1"+
+                                "\r\n\r\n").toByteArray())
+                            assertTrue(header(client).startsWith("HTTP/1.1 200"))
+                            client.getOutputStream().write("ping".toByteArray())
+                            val reply = ByteArray(4); java.io.DataInputStream(client.getInputStream()).readFully(reply)
+                            assertEquals("ping", String(reply))
+                        }
+                        assertEquals(1, proxy.stats().connected)
+                        assertEquals(0, proxy.stats().saturated)
+                    } finally { idle.forEach { it.close() } }
                     assertEquals("does-not-exist.invalid", server.get(5, TimeUnit.SECONDS))
                 }
             }

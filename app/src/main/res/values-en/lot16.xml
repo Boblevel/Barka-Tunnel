@@ -8,5 +8,9 @@
     <string name="ip_alert_requested">IP Finder • Vibration requested from Android (one pulse). This does not confirm physical vibration.</string>
     <string name="ip_alert_failed">IP Finder • Vibration request failed: %1$s.</string>
     <string name="ip_alert_notification_failed">IP Finder • Success notification failed: %1$s.</string>
+    <string name="share_wait_pc">Sharing active • No requests yet. Check that the PC manual proxy uses this address and port.</string>
+    <string name="share_results">Requests %1$d • Connected %2$d\nFailed %3$d • Busy %4$d</string>
+    <string name="share_recover">Sharing paused while the VPN reconnects.</string>
+    <string name="share_bind_error">Address unavailable or port 8080 in use. Check the hotspot and other sharing apps.</string>
 </resources>
 
