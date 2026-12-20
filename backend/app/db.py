@@ -425,6 +425,49 @@ def init_db() -> None:
             cx.close()
 
 
+# Concurrent device updates can share one durable commit. No timer, no
+# polling, no delayed success. Each caller waits for its own committed result.
+_device_gate = threading.Lock()
+_device_pending = None
+
+
+def device_write(operation):
+    from concurrent.futures import Future
+    global _device_pending
+    ticket = Future()
+    with _device_gate:
+        leader = _device_pending is None
+        if leader:
+            _device_pending = []
+        _device_pending.append((operation, ticket))
+    if leader:
+        # Other arrivals elect a new leader while this group is committing.
+        with _lock:
+            with _device_gate:
+                group, _device_pending = _device_pending, None
+            try:
+                with transaction() as cx:
+                    for write, done in group:
+                        cx.execute("SAVEPOINT device_event")
+                        try:
+                            write(cx)
+                        except Exception as exc:
+                            cx.execute("ROLLBACK TO device_event")
+                            done.set_exception(exc)
+                        cx.execute("RELEASE device_event")
+            except BaseException as exc:
+                for _, done in group:
+                    if not done.done():
+                        done.set_exception(exc)
+                if not isinstance(exc, Exception):
+                    raise
+            else:
+                for _, done in group:
+                    if not done.done():
+                        done.set_result(None)
+    return ticket.result()
+
+
 @contextmanager
 def transaction():
     with _lock:

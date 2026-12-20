@@ -134,8 +134,14 @@ function restorePanelView(){
  let state;try{state=JSON.parse(sessionStorage.getItem('barka_admin_view')||'null')}catch{return}
  if(!state||!Object.prototype.hasOwnProperty.call(pageMeta,state.page))return;
  showPage(state.page);
- if(typeof state.service==='string'){selectedServiceId=state.service;serviceViews()}
- if(typeof state.reseller==='string'){selectedResellerId=state.reseller;resellerViews()}
+ const savedSelection=()=>{
+  if(document.querySelector('.page.active')?.dataset.page!==state.page)return;
+  if(state.page==='vpn'&&typeof state.service==='string'&&selectedServiceId===null){selectedServiceId=state.service;serviceViews()}
+  if(state.page==='resellers'&&typeof state.reseller==='string'&&selectedResellerId===null){selectedResellerId=state.reseller;resellerViews()}
+ };
+ savedSelection();
+ const pending=['vpn','resellers'].includes(state.page)&&sectionLoads.get(state.page);
+ if(pending)pending.then(ok=>{if(ok&&!stopped)savedSelection()});
  const y=Number.isFinite(state.y)?Math.max(0,state.y):0;
  // Restore after asynchronous content grows; user interaction immediately takes over.
  let stopped=false,observer,timer;
@@ -164,7 +170,7 @@ async function applySeason(){
  catch(e){$('seasonStatus').textContent='Enregistrement non confirmé. Vérifiez le réglage.'}
  finally{select.disabled=save.disabled=false}
 }
-function showPage(name,btn){$('seasonButton').style.display=name==='dashboard'?'':'none';document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const meta=pageMeta[name]||pageMeta.dashboard;$('topTitle').textContent=meta[0];$('topSubtitle').textContent=meta[1];toggleMenu(false);if(name==='suggestions'){loadSuggestions(0)};if(name==='update'&&TOKEN)loadNotices();if(['subscriptions','codes','redeem'].includes(name)&&TOKEN)loadCodes().catch(codeRefreshError);if(name==='pricing')loadPricing().catch(e=>{$('pricingStatus').textContent=e.message});window.scrollTo({top:0,behavior:'smooth'})}
+function showPage(name,btn){$('seasonButton').style.display=name==='dashboard'?'':'none';document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const meta=pageMeta[name]||pageMeta.dashboard;$('topTitle').textContent=meta[0];$('topSubtitle').textContent=meta[1];toggleMenu(false);if(name==='suggestions'){loadSuggestions(0)};if(TOKEN)loadPanelSection(name);if(name==='pricing')loadPricing().catch(e=>{$('pricingStatus').textContent=e.message});window.scrollTo({top:0,behavior:'smooth'})}
 function toast(msg){const el=$('toast');if(!el)return;el.textContent=msg;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),2200)}
 function esc(v){return String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 async function api(path,opt={}){const headers={'Accept':'application/json','X-Admin-Token':TOKEN,...(opt.headers||{})};if(opt.body)headers['Content-Type']='application/json';const r=await fetch(path,{...opt,headers,cache:'no-store'});let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.detail||('HTTP '+r.status));return data}
@@ -189,7 +195,27 @@ async function refreshPage(){
   toast('Actualisation en cours…');
   window.location.reload();
 }
-async function refreshAll(initialStats){try{await Promise.all([loadStats(initialStats),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}
+const sectionLoads=new Map();
+function loadPanelSection(name){
+ if(['subscriptions','codes','redeem'].includes(name))return loadCodes(name).catch(codeRefreshError);
+ if(!['resellers','vpn','update'].includes(name))return;
+ if(sectionLoads.has(name)){
+  if(name==='update')loadNotices();
+  return sectionLoads.get(name);
+ }
+ const get={vpn:loadServices,update:loadUpdate,resellers:loadResellers}[name];
+ const pending=get().then(()=>{if(name==='resellers')sectionLoads.delete(name);return true}).catch(e=>{sectionLoads.delete(name);toast(e.message);return false});
+ sectionLoads.set(name,pending);
+ return pending;
+}
+async function refreshAll(initialStats){
+ try{
+  await loadStats(initialStats);
+  if(!TOKEN)return;
+  void loadSupport().catch(e=>{$('supportStatus').textContent=e.message});
+  void refreshSuggestionBadge().catch(()=>{});
+ }catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}
+}
 async function loadSupport(){const d=await api('/v1/support/config');if(!$('supportNumber').dataset.dirty)$('supportNumber').value=d.whatsapp_number}
 async function saveSupport(){const number=$('supportNumber').value.trim();if(!/^[1-9][0-9]{7,14}$/.test(number)){$('supportStatus').textContent='Numéro international invalide.';return}try{await api('/v1/admin/support/config',{method:'PUT',body:JSON.stringify({whatsapp_number:number})});delete $('supportNumber').dataset.dirty;$('supportStatus').textContent='Support enregistré.'}catch(e){$('supportStatus').textContent=e.message}}
 async function openResellerPanel(id){const tab=window.open('about:blank','_blank');if(!tab){alert('Autorisez cette fenêtre pour ouvrir le panel.');return}tab.sessionStorage.clear();tab.opener=null;try{const d=await api('/v1/admin/resellers/'+id+'/session',{method:'POST'});if(tab.closed)return;tab.sessionStorage.setItem('barka_reseller_token',d.token);tab.location.replace('/reseller')}catch(e){tab.close();alert(e.message)}}
@@ -264,9 +290,14 @@ function codeRefreshError(){if($('codeFreshness'))$('codeFreshness').textContent
 document.addEventListener('visibilitychange',()=>{
  if(!document.hidden&&TOKEN&&['subscriptions','codes','redeem'].includes(document.querySelector('.page.active')?.dataset.page))loadCodes().catch(codeRefreshError)
 });
-async function loadCodes(){const seq=++codeRead;const results=await Promise.all([loadAllCodes('/v1/admin/codes'),loadAllCodes('/v1/admin/redeem-codes')]);if(seq!==codeRead)return;
-if($('codeFreshness'))$('codeFreshness').textContent='Vérifié à '+new Date().toLocaleTimeString('fr-FR');
-latestCodes=results[0];latestRedeems=results[1];renderAccessLists();scheduleRedeemRefresh()}
+async function loadCodes(page=document.querySelector?.('.page.active')?.dataset.page){
+ const seq=++codeRead;
+ const subs=page!=='codes'&&page!=='redeem',redeem=page!=='subscriptions';
+ if(subs&&$('codeFreshness'))$('codeFreshness').textContent='Vérification en cours…';
+ const results=await Promise.all([subs?loadAllCodes('/v1/admin/codes'):null,redeem?loadAllCodes('/v1/admin/redeem-codes'):null]);
+ if(seq!==codeRead)return;
+if(subs&&$('codeFreshness'))$('codeFreshness').textContent='Vérifié à '+new Date().toLocaleTimeString('fr-FR');
+if(subs)latestCodes=results[0];if(redeem)latestRedeems=results[1];renderAccessLists();scheduleRedeemRefresh()}
 function formatDate(v){if(!v)return '—';const d=new Date(v);if(Number.isNaN(d.getTime()))return '—';return String(d.getUTCDate()).padStart(2,'0')+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+d.getUTCFullYear()}
 function formatDurationSeconds(v){const total=Math.max(0,Number(v||0));if(total%86400===0)return (total/86400)+' j';if(total%3600===0)return (total/3600)+' h';const hours=Math.round(total/3600*100)/100;return hours+' h'}
 function statusLabel(v){return v==='active'?'Actif':v==='issued'?'Disponible':v==='redeemed'?'Actif / utilisé':v==='expired'?'EXPIRÉ':v==='revoked'?'Désactivé':v==='frozen'?'GELÉ (sous-panel expiré)':v}
@@ -322,7 +353,14 @@ async function extendReseller(id){
   }catch(e){alert(e.message)}finally{resellerRenewBusy.delete(id)}
 }
 function resellerStatus(v){return v==='active'?'Actif':v==='frozen'?'Inactif • Gelé':v==='expired'?'Inactif • Expiré':'Inactif'}
-async function loadResellers(){latestResellers=await api('/v1/admin/resellers');renderResellers()}
+let resellerReadSeq=0;
+async function loadResellers(){
+ const seq=++resellerReadSeq;
+ const rows=await api('/v1/admin/resellers');
+ if(seq!==resellerReadSeq)return;
+ if(!Array.isArray(rows))throw new Error('Liste des revendeurs indisponible.');
+ latestResellers=rows;renderResellers();
+}
 function renderResellers(){
   const el=$('resellers');if(!el)return;
   parkResellerExtras();
@@ -814,7 +852,12 @@ $('resellerExpiry').value=localDateTime().slice(0,10)+'T00:00';
 
 if(TOKEN){$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');refreshAll().then(restorePanelView).catch(()=>logout())}
 setInterval(()=>{if(TOKEN&&!document.hidden)refreshSuggestionBadge().catch(()=>{})},15000);
-setInterval(()=>{if(TOKEN)Promise.all([loadCodes(),loadResellers()]).catch(()=>{})},60000);
+setInterval(()=>{
+ if(!TOKEN||document.hidden)return;
+ const page=document.querySelector('.page.active')?.dataset.page;
+ if(page==='resellers')loadResellers().catch(()=>{});
+ if(['subscriptions','codes','redeem'].includes(page))loadCodes(page).catch(codeRefreshError);
+},60000);
 
 // Submit after typing settles, once per edited value; cap automatic attempts.
 let loginBusy=false,autoLoginTimer=null,autoLoginLast='',autoLoginAttempts=[];

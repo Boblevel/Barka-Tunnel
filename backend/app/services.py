@@ -27,32 +27,36 @@ def trial_week_start(timestamp: int) -> int:
     return ((timestamp - 345600) // 604800) * 604800 + 345600
 
 
+def _touch_device(cx, device_id, now):
+    cx.execute(
+        """INSERT INTO devices(device_id, created_at, last_seen_at)
+           VALUES(?,?,?)
+           ON CONFLICT(device_id) DO UPDATE SET last_seen_at=excluded.last_seen_at""",
+        (device_id, now, now),
+    )
+    settle_device_pause(cx, device_id, now)
+
+
 def ensure_device(device_id: str) -> None:
-    now = now_ts()
-    with transaction() as cx:
-        cx.execute(
-            """
-            INSERT INTO devices(device_id, created_at, last_seen_at)
-            VALUES(?,?,?)
-            ON CONFLICT(device_id) DO UPDATE SET last_seen_at=excluded.last_seen_at
-            """,
-            (device_id, now, now),
-        )
-        settle_device_pause(cx, device_id, now)
+    from .db import device_write
+    device_write(lambda cx: _touch_device(cx, device_id, now_ts()))
 
 
 def mark_connection_attempt(device_id: str) -> None:
-    ensure_device(device_id)
-    now = now_ts()
-    with transaction() as cx:
-        cx.execute(
-            "UPDATE devices SET last_connect_attempt_at=?, last_seen_at=? WHERE device_id=?",
-            (now, now, device_id),
-        )
+    from .db import device_write
+    def write(cx):
+        now = now_ts()
+        _touch_device(cx, device_id, now)
+        cx.execute("UPDATE devices SET last_connect_attempt_at=? WHERE device_id=?", (now, device_id))
+    device_write(write)
 
 
 def access_state(device_id: str) -> dict:
     ensure_device(device_id)
+    return _read_access_state(device_id)
+
+
+def _read_access_state(device_id: str) -> dict:
     now = now_ts()
     cx = connect()
     try:
@@ -342,26 +346,14 @@ def _prioritize_paid_code(cx, device_id, code_id, now):
 
 
 def redeem_activation_code(device_id: str, code: str) -> tuple[bool, str, dict]:
-    ensure_device(device_id)
     hashed = code_hash(code)
-    now = now_ts()
-
     success = False
     message = "Code invalide."
 
-    cx = connect()
-    try:
-        device = cx.execute(
-            "SELECT access_disabled FROM devices WHERE device_id=?",
-            (device_id,),
-        ).fetchone()
-    finally:
-        cx.close()
-    if device and bool(device["access_disabled"]):
-        return False, "Accès désactivé par l’administration.", access_state(device_id)
-
+    # Enrol and check the device inside the same durable transaction as the code.
     with transaction() as cx:
         now = now_ts()
+        _touch_device(cx, device_id, now)
         row = cx.execute(
             "SELECT * FROM activation_codes WHERE code_hash=?",
             (hashed,),
@@ -470,7 +462,7 @@ def redeem_activation_code(device_id: str, code: str) -> tuple[bool, str, dict]:
                 (row["id"], hashed, device_id, now)).fetchone()
             if not receipt:
                 raise RuntimeError("Activation non confirmée")
-    access = access_state(device_id)
+    access = _read_access_state(device_id)
     if success and (not access["allowed"] or (int(access["remaining_seconds"]) <= 0 and not access.get("unlimited"))):
         return False, "Aucun temps actif. Actualisez votre accès ou contactez l’administration.", access
     return success, message, access

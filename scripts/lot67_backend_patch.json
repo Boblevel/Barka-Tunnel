@@ -248,9 +248,10 @@
     "file": "services.py",
     "old": [
       "            )\n\n            success = True\n            message = \"Abonnement activé avec succès.\"\n\n    access = access_state(device_id)",
-      "            )\n\n            if not str(row[\"plan_id\"]).startswith(\"test_\"):\n                _prioritize_paid_code(cx,device_id,row[\"id\"],now)\n            success = True\n            message = \"Abonnement activé avec succès.\"\n\n    access = access_state(device_id)"
+      "            )\n\n            if not str(row[\"plan_id\"]).startswith(\"test_\"):\n                _prioritize_paid_code(cx,device_id,row[\"id\"],now)\n            success = True\n            message = \"Abonnement activé avec succès.\"\n\n    access = access_state(device_id)",
+      "            )\n\n            if not str(row[\"plan_id\"]).startswith(\"test_\"):\n                _prioritize_paid_code(cx,device_id,row[\"id\"],now)\n            success = True\n            message = \"Abonnement activé avec succès.\"\n\n        # An existing balance is never proof that this particular code was used.\n        if success and row is not None:\n            receipt = cx.execute(\"\"\"SELECT 1 FROM activation_codes WHERE id=? AND code_hash=?\n                AND status='redeemed' AND redeemed_device_id=? AND redeemed_at IS NOT NULL\n                AND deleted_at IS NULL AND (applied_until>? OR\n                (plan_id='unlimited' AND created_by_reseller_id IS NULL))\"\"\",\n                (row[\"id\"], hashed, device_id, now)).fetchone()\n            if not receipt:\n                raise RuntimeError(\"Activation non confirmée\")\n    access = access_state(device_id)"
     ],
-    "new": "            )\n\n            if not str(row[\"plan_id\"]).startswith(\"test_\"):\n                _prioritize_paid_code(cx,device_id,row[\"id\"],now)\n            success = True\n            message = \"Abonnement activé avec succès.\"\n\n        # An existing balance is never proof that this particular code was used.\n        if success and row is not None:\n            receipt = cx.execute(\"\"\"SELECT 1 FROM activation_codes WHERE id=? AND code_hash=?\n                AND status='redeemed' AND redeemed_device_id=? AND redeemed_at IS NOT NULL\n                AND deleted_at IS NULL AND (applied_until>? OR\n                (plan_id='unlimited' AND created_by_reseller_id IS NULL))\"\"\",\n                (row[\"id\"], hashed, device_id, now)).fetchone()\n            if not receipt:\n                raise RuntimeError(\"Activation non confirmée\")\n    access = access_state(device_id)"
+    "new": "            )\n\n            if not str(row[\"plan_id\"]).startswith(\"test_\"):\n                _prioritize_paid_code(cx,device_id,row[\"id\"],now)\n            success = True\n            message = \"Abonnement activé avec succès.\"\n\n        # An existing balance is never proof that this particular code was used.\n        if success and row is not None:\n            receipt = cx.execute(\"\"\"SELECT 1 FROM activation_codes WHERE id=? AND code_hash=?\n                AND status='redeemed' AND redeemed_device_id=? AND redeemed_at IS NOT NULL\n                AND deleted_at IS NULL AND (applied_until>? OR\n                (plan_id='unlimited' AND created_by_reseller_id IS NULL))\"\"\",\n                (row[\"id\"], hashed, device_id, now)).fetchone()\n            if not receipt:\n                raise RuntimeError(\"Activation non confirmée\")\n    access = _read_access_state(device_id)"
   },
   {
     "file": "suggestions.py",
@@ -283,9 +284,10 @@
   {
     "file": "services.py",
     "old": [
-      "def access_state(device_id: str) -> dict:\n    ensure_device(device_id)\n    now = now_ts()\n    cx = connect()\n    try:\n        row = cx.execute("
+      "def access_state(device_id: str) -> dict:\n    ensure_device(device_id)\n    now = now_ts()\n    cx = connect()\n    try:\n        row = cx.execute(",
+      "def access_state(device_id: str) -> dict:\n    ensure_device(device_id)\n    now = now_ts()\n    cx = connect()\n    try:\n        cx.execute(\"BEGIN\")  # One consistent snapshot for time, moderation and grants.\n        row = cx.execute("
     ],
-    "new": "def access_state(device_id: str) -> dict:\n    ensure_device(device_id)\n    now = now_ts()\n    cx = connect()\n    try:\n        cx.execute(\"BEGIN\")  # One consistent snapshot for time, moderation and grants.\n        row = cx.execute("
+    "new": "def access_state(device_id: str) -> dict:\n    ensure_device(device_id)\n    return _read_access_state(device_id)\n\n\ndef _read_access_state(device_id: str) -> dict:\n    now = now_ts()\n    cx = connect()\n    try:\n        cx.execute(\"BEGIN\")  # One consistent snapshot for time, moderation and grants.\n        row = cx.execute("
   },
   {
     "file": "services.py",
@@ -341,26 +343,29 @@
     "file": "admin_panel.py",
     "old": [
       "if(name==='suggestions'){loadSuggestions(0);loadVideoGuides()};if(name==='codes'&&TOKEN)loadCodes().catch(()=>{});if(name==='pricing')",
-      "if(name==='suggestions'){loadSuggestions(0);loadVideoGuides()};if(name==='pricing')"
+      "if(name==='suggestions'){loadSuggestions(0);loadVideoGuides()};if(name==='pricing')",
+      "if(name==='suggestions'){loadSuggestions(0)};if(name==='update'&&TOKEN)loadNotices();if(['subscriptions','codes','redeem'].includes(name)&&TOKEN)loadCodes().catch(codeRefreshError);if(name==='pricing')"
     ],
-    "new": "if(name==='suggestions'){loadSuggestions(0)};if(name==='update'&&TOKEN)loadNotices();if(['subscriptions','codes','redeem'].includes(name)&&TOKEN)loadCodes().catch(codeRefreshError);if(name==='pricing')"
+    "new": "if(name==='suggestions'){loadSuggestions(0)};if(TOKEN)loadPanelSection(name);if(name==='pricing')"
   },
   {
     "file": "admin_panel.py",
     "old": [
       "async function refreshAll(){try{await Promise.all([loadStats(),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}\nconst guideFields={guide:'videoGuide',ip_finder:'videoIp'};\nlet videoDirty=false,videoSaving=false,videoRequest=0;\n$('videoControls').addEventListener('input',()=>{videoDirty=true});\nfunction displayVideoSettings(data){\n  for(const [key,id] of Object.entries(guideFields)){\n    $(id).value=data[key]||'';\n    const mode=data[key+'_source']==='youtube'?'youtube':'mp4';\n    document.querySelector('input[name=\"'+key+'_source\"][value=\"'+mode+'\"]').checked=true;\n  }\n}\nasync function loadVideoGuides(){\n  if(videoDirty||videoSaving)return;\n  const request=++videoRequest;\n  try{\n    const data=await api('/v1/video-guides');\n    if(request!==videoRequest||videoDirty||videoSaving)return;\n    displayVideoSettings(data);$('videoControls').disabled=false;\n  }catch(e){if(request===videoRequest)$('videoGuideStatus').textContent=e.message}\n}\nasync function saveVideoGuides(){\n  if(videoSaving||$('videoControls').disabled)return;\n  const body={};\n  for(const [key,id] of Object.entries(guideFields)){\n    body[key]=$(id).value.trim();\n    body[key+'_source']=document.querySelector('input[name=\"'+key+'_source\"]:checked').value;\n    if(body[key+'_source']==='youtube'&&!body[key]){\n      $('videoGuideStatus').textContent='Renseignez le lien YouTube de cette rubrique.';$(id).focus();return;\n    }\n  }\n  videoSaving=true;++videoRequest;$('videoControls').disabled=true;\n  try{\n    const data=await api('/v1/admin/video-guides',{method:'PUT',body:JSON.stringify(body)});\n    displayVideoSettings(data);videoDirty=false;$('videoGuideStatus').textContent='Sources vidéo enregistrées.';\n  }catch(e){$('videoGuideStatus').textContent=e.message}\n  finally{videoSaving=false;$('videoControls').disabled=false}\n}\nasync function loadSupport()",
       "async function refreshAll(){try{await Promise.all([loadStats(),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}\nasync function loadVideoGuides(){try{const d=await api('/v1/video-guides');if(!$('videoGuide').dataset.dirty)$('videoGuide').value=d.guide;if(!$('videoIp').dataset.dirty)$('videoIp').value=d.ip_finder}catch(e){$('videoGuideStatus').textContent=e.message}}\nasync function saveVideoGuides(){try{const d=await api('/v1/admin/video-guides',{method:'PUT',body:JSON.stringify({guide:$('videoGuide').value.trim(),ip_finder:$('videoIp').value.trim()})});$('videoGuide').value=d.guide;$('videoIp').value=d.ip_finder;delete $('videoGuide').dataset.dirty;delete $('videoIp').dataset.dirty;$('videoGuideStatus').textContent='Guides vidéo enregistrés.'}catch(e){$('videoGuideStatus').textContent=e.message}}\nasync function loadSupport()",
-      "async function refreshAll(){try{await Promise.all([loadStats(),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}\nasync function loadSupport()"
+      "async function refreshAll(){try{await Promise.all([loadStats(),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}\nasync function loadSupport()",
+      "async function refreshAll(initialStats){try{await Promise.all([loadStats(initialStats),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}\nasync function loadSupport()"
     ],
-    "new": "async function refreshAll(initialStats){try{await Promise.all([loadStats(initialStats),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}\nasync function loadSupport()"
+    "new": "const sectionLoads=new Map();\nfunction loadPanelSection(name){\n if(['subscriptions','codes','redeem'].includes(name))return loadCodes(name).catch(codeRefreshError);\n if(!['resellers','vpn','update'].includes(name))return;\n if(sectionLoads.has(name)){\n  if(name==='update')loadNotices();\n  return sectionLoads.get(name);\n }\n const get={vpn:loadServices,update:loadUpdate,resellers:loadResellers}[name];\n const pending=get().then(()=>{if(name==='resellers')sectionLoads.delete(name);return true}).catch(e=>{sectionLoads.delete(name);toast(e.message);return false});\n sectionLoads.set(name,pending);\n return pending;\n}\nasync function refreshAll(initialStats){\n try{\n  await loadStats(initialStats);\n  if(!TOKEN)return;\n  void loadSupport().catch(e=>{$('supportStatus').textContent=e.message});\n  void refreshSuggestionBadge().catch(()=>{});\n }catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}\n}\nasync function loadSupport()"
   },
   {
     "file": "admin_panel.py",
     "old": [
       "let redeemExpiryTimer;\nfunction scheduleRedeemRefresh(){\n  clearTimeout(redeemExpiryTimer);\n  if(!TOKEN||document.hidden||!document.querySelector('.page.active[data-page=\"codes\"]'))return;\n  const now=Date.now();\n  const times=latestRedeems.filter(c=>c.status==='active'&&!c.all_users_finished).map(c=>Date.parse(c.last_expires_at)).filter(t=>Number.isFinite(t)&&t>now);\n  const next=times.reduce((a,b)=>Math.min(a,b),Infinity);\n  if(next-now<=60000)redeemExpiryTimer=setTimeout(()=>loadCodes().catch(()=>{}),next-now+150);\n}\nasync function loadCodes(){const results=await Promise.all([loadAllCodes('/v1/admin/codes'),loadAllCodes('/v1/admin/redeem-codes')]);latestCodes=results[0];latestRedeems=results[1];renderAccessLists();scheduleRedeemRefresh()}\nfunction formatDate(v)",
-      "async function loadCodes(){const results=await Promise.all([loadAllCodes('/v1/admin/codes'),loadAllCodes('/v1/admin/redeem-codes')]);latestCodes=results[0];latestRedeems=results[1];renderAccessLists()}\nfunction formatDate(v)"
+      "async function loadCodes(){const results=await Promise.all([loadAllCodes('/v1/admin/codes'),loadAllCodes('/v1/admin/redeem-codes')]);latestCodes=results[0];latestRedeems=results[1];renderAccessLists()}\nfunction formatDate(v)",
+      "let redeemExpiryTimer;\nfunction scheduleRedeemRefresh(){\n  clearTimeout(redeemExpiryTimer);\n  if(!TOKEN||document.hidden||!document.querySelector('.page.active[data-page=\"codes\"]'))return;\n  const now=Date.now();\n  const times=latestRedeems.filter(c=>c.status==='active'&&!c.all_users_finished).map(c=>Date.parse(c.last_expires_at)).filter(t=>Number.isFinite(t)&&t>now);\n  const next=times.reduce((a,b)=>Math.min(a,b),Infinity);\n  if(next-now<=60000)redeemExpiryTimer=setTimeout(()=>loadCodes().catch(()=>{}),next-now+150);\n}\nlet codeRead=0;\nfunction codeRefreshError(){if($('codeFreshness'))$('codeFreshness').textContent='Synchronisation impossible. Statuts à confirmer.'}\ndocument.addEventListener('visibilitychange',()=>{\n if(!document.hidden&&TOKEN&&['subscriptions','codes','redeem'].includes(document.querySelector('.page.active')?.dataset.page))loadCodes().catch(codeRefreshError)\n});\nasync function loadCodes(){const seq=++codeRead;const results=await Promise.all([loadAllCodes('/v1/admin/codes'),loadAllCodes('/v1/admin/redeem-codes')]);if(seq!==codeRead)return;\nif($('codeFreshness'))$('codeFreshness').textContent='Vérifié à '+new Date().toLocaleTimeString('fr-FR');\nlatestCodes=results[0];latestRedeems=results[1];renderAccessLists();scheduleRedeemRefresh()}\nfunction formatDate(v)"
     ],
-    "new": "let redeemExpiryTimer;\nfunction scheduleRedeemRefresh(){\n  clearTimeout(redeemExpiryTimer);\n  if(!TOKEN||document.hidden||!document.querySelector('.page.active[data-page=\"codes\"]'))return;\n  const now=Date.now();\n  const times=latestRedeems.filter(c=>c.status==='active'&&!c.all_users_finished).map(c=>Date.parse(c.last_expires_at)).filter(t=>Number.isFinite(t)&&t>now);\n  const next=times.reduce((a,b)=>Math.min(a,b),Infinity);\n  if(next-now<=60000)redeemExpiryTimer=setTimeout(()=>loadCodes().catch(()=>{}),next-now+150);\n}\nlet codeRead=0;\nfunction codeRefreshError(){if($('codeFreshness'))$('codeFreshness').textContent='Synchronisation impossible. Statuts à confirmer.'}\ndocument.addEventListener('visibilitychange',()=>{\n if(!document.hidden&&TOKEN&&['subscriptions','codes','redeem'].includes(document.querySelector('.page.active')?.dataset.page))loadCodes().catch(codeRefreshError)\n});\nasync function loadCodes(){const seq=++codeRead;const results=await Promise.all([loadAllCodes('/v1/admin/codes'),loadAllCodes('/v1/admin/redeem-codes')]);if(seq!==codeRead)return;\nif($('codeFreshness'))$('codeFreshness').textContent='Vérifié à '+new Date().toLocaleTimeString('fr-FR');\nlatestCodes=results[0];latestRedeems=results[1];renderAccessLists();scheduleRedeemRefresh()}\nfunction formatDate(v)"
+    "new": "let redeemExpiryTimer;\nfunction scheduleRedeemRefresh(){\n  clearTimeout(redeemExpiryTimer);\n  if(!TOKEN||document.hidden||!document.querySelector('.page.active[data-page=\"codes\"]'))return;\n  const now=Date.now();\n  const times=latestRedeems.filter(c=>c.status==='active'&&!c.all_users_finished).map(c=>Date.parse(c.last_expires_at)).filter(t=>Number.isFinite(t)&&t>now);\n  const next=times.reduce((a,b)=>Math.min(a,b),Infinity);\n  if(next-now<=60000)redeemExpiryTimer=setTimeout(()=>loadCodes().catch(()=>{}),next-now+150);\n}\nlet codeRead=0;\nfunction codeRefreshError(){if($('codeFreshness'))$('codeFreshness').textContent='Synchronisation impossible. Statuts à confirmer.'}\ndocument.addEventListener('visibilitychange',()=>{\n if(!document.hidden&&TOKEN&&['subscriptions','codes','redeem'].includes(document.querySelector('.page.active')?.dataset.page))loadCodes().catch(codeRefreshError)\n});\nasync function loadCodes(page=document.querySelector?.('.page.active')?.dataset.page){\n const seq=++codeRead;\n const subs=page!=='codes'&&page!=='redeem',redeem=page!=='subscriptions';\n if(subs&&$('codeFreshness'))$('codeFreshness').textContent='Vérification en cours…';\n const results=await Promise.all([subs?loadAllCodes('/v1/admin/codes'):null,redeem?loadAllCodes('/v1/admin/redeem-codes'):null]);\n if(seq!==codeRead)return;\nif(subs&&$('codeFreshness'))$('codeFreshness').textContent='Vérifié à '+new Date().toLocaleTimeString('fr-FR');\nif(subs)latestCodes=results[0];if(redeem)latestRedeems=results[1];renderAccessLists();scheduleRedeemRefresh()}\nfunction formatDate(v)"
   },
   {
     "file": "admin_panel.py",
@@ -431,5 +436,96 @@
       "    if isinstance(body, dict) and isinstance(body.get('device_id'), str):\n        from .moderation import app_blocked\n        with transaction() as cx:\n            if app_blocked(cx, body['device_id'].strip()):\n                raise HTTPException(403, 'Accès suspendu. Contact : barkatunnel@gmail.com')\n    if isinstance(body, dict) and isinstance(body.get(field), str):\n        identity = body[field].strip().casefold() if field == 'username' else body[field]\n        consume_limits([(path + ':identity', identity, maximum, seconds)])\n"
     ],
     "new": "    # Keep SQLite waits off the async loop shared by all requests.\n    await run_in_threadpool(_check_body, body, path, field, maximum, seconds)\n\n\ndef _check_body(body, path, field, maximum, seconds):\n    if isinstance(body, dict) and isinstance(body.get('device_id'), str):\n        from .moderation import app_blocked\n        with transaction() as cx:\n            if app_blocked(cx, body['device_id'].strip()):\n                raise HTTPException(403, 'Accès suspendu. Contact : barkatunnel@gmail.com')\n    if isinstance(body, dict) and isinstance(body.get(field), str):\n        identity = body[field].strip().casefold() if field == 'username' else body[field]\n        consume_limits([(path + ':identity', identity, maximum, seconds)])\n"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "    task = asyncio.create_task(gateway.reconcile_worker())\n    try:\n        yield\n    finally:\n        task.cancel()\n        try:\n            await task\n        except asyncio.CancelledError:\n            pass"
+    ],
+    "new": "    # Avoid closing the last WAL connection between requests. Never hold a\n    # transaction or a statement here. Requests keep their own connections.\n    keeper = connect()\n    try:\n        keeper.execute(\"PRAGMA query_only = ON\").close()\n        keeper.execute(\"SELECT 1 FROM sqlite_master LIMIT 1\").close()\n        task = asyncio.create_task(gateway.reconcile_worker())\n        try:\n            yield\n        finally:\n            task.cancel()\n            try:\n                await task\n            except asyncio.CancelledError:\n                pass\n    finally:\n        keeper.close()"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "@app.get(\"/health\")\ndef health():"
+    ],
+    "new": "@app.get(\"/health\")\nasync def health():"
+  },
+  {
+    "file": "db.py",
+    "old": [
+      "@contextmanager\ndef transaction():"
+    ],
+    "new": "# Concurrent device updates can share one durable commit. No timer, no\n# polling, no delayed success. Each caller waits for its own committed result.\n_device_gate = threading.Lock()\n_device_pending = None\n\n\ndef device_write(operation):\n    from concurrent.futures import Future\n    global _device_pending\n    ticket = Future()\n    with _device_gate:\n        leader = _device_pending is None\n        if leader:\n            _device_pending = []\n        _device_pending.append((operation, ticket))\n    if leader:\n        # Other arrivals elect a new leader while this group is committing.\n        with _lock:\n            with _device_gate:\n                group, _device_pending = _device_pending, None\n            try:\n                with transaction() as cx:\n                    for write, done in group:\n                        cx.execute(\"SAVEPOINT device_event\")\n                        try:\n                            write(cx)\n                        except Exception as exc:\n                            cx.execute(\"ROLLBACK TO device_event\")\n                            done.set_exception(exc)\n                        cx.execute(\"RELEASE device_event\")\n            except BaseException as exc:\n                for _, done in group:\n                    if not done.done():\n                        done.set_exception(exc)\n                if not isinstance(exc, Exception):\n                    raise\n            else:\n                for _, done in group:\n                    if not done.done():\n                        done.set_result(None)\n    return ticket.result()\n\n\n@contextmanager\ndef transaction():"
+  },
+  {
+    "file": "services.py",
+    "old": [
+      "def ensure_device(device_id: str) -> None:\n    now = now_ts()\n    with transaction() as cx:\n        cx.execute(\n            \"\"\"\n            INSERT INTO devices(device_id, created_at, last_seen_at)\n            VALUES(?,?,?)\n            ON CONFLICT(device_id) DO UPDATE SET last_seen_at=excluded.last_seen_at\n            \"\"\",\n            (device_id, now, now),\n        )\n        settle_device_pause(cx, device_id, now)\n\n\ndef mark_connection_attempt(device_id: str) -> None:\n    ensure_device(device_id)\n    now = now_ts()\n    with transaction() as cx:\n        cx.execute(\n            \"UPDATE devices SET last_connect_attempt_at=?, last_seen_at=? WHERE device_id=?\",\n            (now, now, device_id),\n        )\n\n\n"
+    ],
+    "new": "def _touch_device(cx, device_id, now):\n    cx.execute(\n        \"\"\"INSERT INTO devices(device_id, created_at, last_seen_at)\n           VALUES(?,?,?)\n           ON CONFLICT(device_id) DO UPDATE SET last_seen_at=excluded.last_seen_at\"\"\",\n        (device_id, now, now),\n    )\n    settle_device_pause(cx, device_id, now)\n\n\ndef ensure_device(device_id: str) -> None:\n    from .db import device_write\n    device_write(lambda cx: _touch_device(cx, device_id, now_ts()))\n\n\ndef mark_connection_attempt(device_id: str) -> None:\n    from .db import device_write\n    def write(cx):\n        now = now_ts()\n        _touch_device(cx, device_id, now)\n        cx.execute(\"UPDATE devices SET last_connect_attempt_at=? WHERE device_id=?\", (now, device_id))\n    device_write(write)\n\n\n"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "def check_access(body: DeviceRequest):\n    return access_state(body.device_id)"
+    ],
+    "new": "async def check_access(body: DeviceRequest):\n    # Leave FastAPI workers free to serve admin and catalogue requests.\n    return await asyncio.to_thread(access_state, body.device_id)"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "    # The latest session wins; older disconnects cannot terminate a newer session.\n    now = now_ts()\n    with transaction() as cx:\n        if connected:"
+    ],
+    "new": "    # The latest session wins; older disconnects cannot terminate a newer session.\n    from .db import device_write\n    def write(cx):\n        now = now_ts()\n        if connected:"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "                (device_id, session_id),\n            )\n\n\n@app.post(\"/v1/device/vpn-presence\")\ndef device_vpn_presence(body: VpnPresenceRequest):\n    mark_vpn_presence(body.device_id, body.session_id, body.connected)"
+    ],
+    "new": "                (device_id, session_id),\n            )\n    device_write(write)\n\n\n@app.post(\"/v1/device/vpn-presence\")\nasync def device_vpn_presence(body: VpnPresenceRequest):\n    await asyncio.to_thread(mark_vpn_presence, body.device_id, body.session_id, body.connected)"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "def vpn_profile(body: VpnProfileRequest):\n    try:\n        return get_profile_for_device(body.device_id, body.network_id)"
+    ],
+    "new": "async def vpn_profile(body: VpnProfileRequest):\n    try:\n        return await asyncio.to_thread(get_profile_for_device, body.device_id, body.network_id)"
+  },
+  {
+    "file": "services.py",
+    "old": [
+      "    ensure_device(device_id)\n    hashed = code_hash(code)\n    now = now_ts()\n\n    success = False\n    message = \"Code invalide.\"\n\n    cx = connect()\n    try:\n        device = cx.execute(\n            \"SELECT access_disabled FROM devices WHERE device_id=?\",\n            (device_id,),\n        ).fetchone()\n    finally:\n        cx.close()\n    if device and bool(device[\"access_disabled\"]):\n        return False, \"Accès désactivé par l’administration.\", access_state(device_id)\n\n    with transaction() as cx:\n        now = now_ts()\n"
+    ],
+    "new": "    hashed = code_hash(code)\n    success = False\n    message = \"Code invalide.\"\n\n    # Enrol and check the device inside the same durable transaction as the code.\n    with transaction() as cx:\n        now = now_ts()\n        _touch_device(cx, device_id, now)\n"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      " if(typeof state.service==='string'){selectedServiceId=state.service;serviceViews()}\n if(typeof state.reseller==='string'){selectedResellerId=state.reseller;resellerViews()}"
+    ],
+    "new": " const savedSelection=()=>{\n  if(document.querySelector('.page.active')?.dataset.page!==state.page)return;\n  if(state.page==='vpn'&&typeof state.service==='string'&&selectedServiceId===null){selectedServiceId=state.service;serviceViews()}\n  if(state.page==='resellers'&&typeof state.reseller==='string'&&selectedResellerId===null){selectedResellerId=state.reseller;resellerViews()}\n };\n savedSelection();\n const pending=['vpn','resellers'].includes(state.page)&&sectionLoads.get(state.page);\n if(pending)pending.then(ok=>{if(ok&&!stopped)savedSelection()});"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "setInterval(()=>{if(TOKEN)Promise.all([loadCodes(),loadResellers()]).catch(()=>{})},60000);"
+    ],
+    "new": "setInterval(()=>{\n if(!TOKEN||document.hidden)return;\n const page=document.querySelector('.page.active')?.dataset.page;\n if(page==='resellers')loadResellers().catch(()=>{});\n if(['subscriptions','codes','redeem'].includes(page))loadCodes(page).catch(codeRefreshError);\n},60000);"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "async function loadResellers(){latestResellers=await api('/v1/admin/resellers');renderResellers()}"
+    ],
+    "new": "let resellerReadSeq=0;\nasync function loadResellers(){\n const seq=++resellerReadSeq;\n const rows=await api('/v1/admin/resellers');\n if(seq!==resellerReadSeq)return;\n if(!Array.isArray(rows))throw new Error('Liste des revendeurs indisponible.');\n latestResellers=rows;renderResellers();\n}"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "def device_connection_attempt(body: DeviceRequest):\n    mark_connection_attempt(body.device_id)"
+    ],
+    "new": "async def device_connection_attempt(body: DeviceRequest):\n    await asyncio.to_thread(mark_connection_attempt, body.device_id)"
   }
 ]

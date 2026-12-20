@@ -142,15 +142,23 @@ async def lifespan(_: FastAPI):
         cx.execute("""CREATE TABLE IF NOT EXISTS app_announcements(
             id INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT UNIQUE NOT NULL,
             title TEXT NOT NULL, message TEXT NOT NULL, created INTEGER NOT NULL)""")
-    task = asyncio.create_task(gateway.reconcile_worker())
+    # Avoid closing the last WAL connection between requests. Never hold a
+    # transaction or a statement here. Requests keep their own connections.
+    keeper = connect()
     try:
-        yield
-    finally:
-        task.cancel()
+        keeper.execute("PRAGMA query_only = ON").close()
+        keeper.execute("SELECT 1 FROM sqlite_master LIMIT 1").close()
+        task = asyncio.create_task(gateway.reconcile_worker())
         try:
-            await task
-        except asyncio.CancelledError:
-            pass
+            yield
+        finally:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+    finally:
+        keeper.close()
 
 
 app = FastAPI(
@@ -191,7 +199,7 @@ app.include_router(admin_reseller_session_router)
 
 
 @app.get("/health")
-def health():
+async def health():
     return {
         "ok": True,
         "service": "barka-tunnel-backend",
@@ -215,20 +223,22 @@ def app_update(response: Response, version_code: int = 1):
 
 
 @app.post("/v1/access/check", response_model=AccessResponse)
-def check_access(body: DeviceRequest):
-    return access_state(body.device_id)
+async def check_access(body: DeviceRequest):
+    # Leave FastAPI workers free to serve admin and catalogue requests.
+    return await asyncio.to_thread(access_state, body.device_id)
 
 
 @app.post("/v1/device/connection-attempt")
-def device_connection_attempt(body: DeviceRequest):
-    mark_connection_attempt(body.device_id)
+async def device_connection_attempt(body: DeviceRequest):
+    await asyncio.to_thread(mark_connection_attempt, body.device_id)
     return {"ok": True}
 
 
 def mark_vpn_presence(device_id: str, session_id: str, connected: bool) -> None:
     # The latest session wins; older disconnects cannot terminate a newer session.
-    now = now_ts()
-    with transaction() as cx:
+    from .db import device_write
+    def write(cx):
+        now = now_ts()
         if connected:
             cx.execute(
                 """UPDATE devices SET vpn_session_id=?, vpn_online_until=?
@@ -240,11 +250,12 @@ def mark_vpn_presence(device_id: str, session_id: str, connected: bool) -> None:
                 "UPDATE devices SET vpn_online_until=0 WHERE device_id=? AND vpn_session_id=?",
                 (device_id, session_id),
             )
+    device_write(write)
 
 
 @app.post("/v1/device/vpn-presence")
-def device_vpn_presence(body: VpnPresenceRequest):
-    mark_vpn_presence(body.device_id, body.session_id, body.connected)
+async def device_vpn_presence(body: VpnPresenceRequest):
+    await asyncio.to_thread(mark_vpn_presence, body.device_id, body.session_id, body.connected)
     return {"ok": True}
 
 
@@ -373,9 +384,9 @@ def vpn_catalog():
 
 
 @app.post("/v1/vpn/profile", response_model=VpnProfileResponse)
-def vpn_profile(body: VpnProfileRequest):
+async def vpn_profile(body: VpnProfileRequest):
     try:
-        return get_profile_for_device(body.device_id, body.network_id)
+        return await asyncio.to_thread(get_profile_for_device, body.device_id, body.network_id)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except LookupError as exc:
