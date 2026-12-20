@@ -17,6 +17,7 @@ class BarkaAssistantSession(
 ) : VoiceInteractionSession(appContext) {
 
     private val handler = Handler(Looper.getMainLooper())
+    private var sessionCreated = false
     private var commandFinished = false
     private var requestedState = false
     private var foregroundCycle = false
@@ -41,6 +42,11 @@ class BarkaAssistantSession(
         awaitState(0)
     }
 
+    override fun onCreate() {
+        super.onCreate()
+        sessionCreated = true
+    }
+
     override fun onPrepareShow(args: Bundle?, showFlags: Int) {
         super.onPrepareShow(args, showFlags)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -52,18 +58,21 @@ class BarkaAssistantSession(
         super.onShow(args, showFlags)
         if (foregroundCycle) return
         // Some Android versions pass options only at construction or inside assist context.
-        val command = sequenceOf(args, args?.getBundle("android.intent.extra.ASSIST_CONTEXT"), initialArgs)
-            .filterNotNull().firstOrNull { it.containsKey(BarkaAssistantService.KEY_COMMAND) }
-        initialArgs = null
-        if (command?.getString(BarkaAssistantService.KEY_SESSION_ACTION) !=
-            BarkaAssistantService.SESSION_ACTION_SET_AIRPLANE_MODE) {
-            finish()
-            return
-        }
-
         handler.removeCallbacksAndMessages(null)
         commandFinished = false
-        requestedState = command.getBoolean(BarkaAssistantService.KEY_AIRPLANE_MODE_ENABLED)
+        val options = listOfNotNull(args, args?.getBundle("android.intent.extra.ASSIST_CONTEXT"), initialArgs)
+        initialArgs = null
+        val command = options.firstOrNull { it.containsKey(BarkaAssistantService.KEY_COMMAND) }
+            ?: options.firstOrNull { it.containsKey(BarkaAssistantService.KEY_SESSION_ACTION) }
+        requestedState = command?.getBoolean(BarkaAssistantService.KEY_AIRPLANE_MODE_ENABLED) == true
+        // A reused session may receive a state without a live search command.
+        if (command == null || command.getString(BarkaAssistantService.KEY_SESSION_ACTION) !=
+            BarkaAssistantService.SESSION_ACTION_SET_AIRPLANE_MODE ||
+            !command.containsKey(BarkaAssistantService.KEY_AIRPLANE_MODE_ENABLED) ||
+            !command.containsKey(BarkaAssistantService.KEY_COMMAND)) {
+            closeCommand()
+            return
+        }
         val token = command.getLong(BarkaAssistantService.KEY_COMMAND)
         if (token < 0 && requestedState && BarkaAssistantService.claimForeground(token)) {
             foregroundToken = token
@@ -101,6 +110,7 @@ class BarkaAssistantSession(
     }
 
     override fun onDestroy() {
+        sessionCreated = false
         handler.removeCallbacksAndMessages(null)
         if (foregroundCycle) {
             if (Settings.Global.getInt(appContext.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1)
@@ -127,6 +137,7 @@ class BarkaAssistantSession(
         if (commandFinished) return
         commandFinished = true
         handler.removeCallbacksAndMessages(null)
+        if (!sessionCreated) return
         // End this request as in the original app. A hidden session can keep
         // the previous voice task alive when the opposite command arrives.
         runCatching { finish() }.onFailure { runCatching { hide() } }
