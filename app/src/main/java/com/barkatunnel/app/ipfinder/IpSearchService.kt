@@ -152,18 +152,29 @@ class IpSearchService : Service() {
     }
     private fun requestCycle() {
         if (!active) return
+        if (cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }) {
+            finishSearch(getString(R.string.ip_finder_turn_off_wifi))
+            return
+        }
+        if (Settings.Global.getInt(contentResolver,Settings.Global.AIRPLANE_MODE_ON,0) != 0) {
+            watchMobileNetwork()
+            return
+        }
         // A live service may accept showSession without ever delivering onShow.
         // On a failed cycle try the visible activity before repeating the same route.
-        val tryLocal = readyRetries == 2 || (failures == 1 && readyRetries == 0)
-        val fromScreen = (tryLocal || readyRetries == 4 ||
+        val unbound = !BarkaAssistantService.canIssueCommands()
+        val tryLocal = if (unbound) readyRetries == 0 || readyRetries == 4
+                       else readyRetries == 2 || (failures == 1 && readyRetries == 0)
+        val fromScreen = (tryLocal || readyRetries == 2 || readyRetries == 4 ||
             ((failures > 0 || !BarkaAssistantService.canIssueCommands()) && readyRetries == 0)) &&
             BarkaAssistantService.requestForegroundSession(this, local = tryLocal)
         val direct = !fromScreen && BarkaAssistantService.requestAirplaneCycle(this)
         if (direct || fromScreen) {
             if (!direct) {
+                val token = BarkaAssistantService.pendingToken()
                 AppLogStore.add(this, "IP Finder • demande depuis l’écran")
                 handler.postDelayed({
-                    if (active && cyclePending && BarkaAssistantService.expireForeground()) {
+                    if (active && cyclePending && BarkaAssistantService.expireForeground(token)) {
                         cyclePending = false
                         handler.removeCallbacks(cycleTimeout)
                         readyRetries++

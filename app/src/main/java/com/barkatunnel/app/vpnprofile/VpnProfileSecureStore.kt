@@ -33,6 +33,7 @@ class VpnProfileSecureStore(context: Context) {
             .put("version", profile.version)
             .put("updated_at", profile.updatedAt)
             .put("config_json", profile.configJson)
+            .put("custom_rules", profile.customRules)
             .toString()
 
         preferences.edit()
@@ -60,6 +61,7 @@ class VpnProfileSecureStore(context: Context) {
                 priority = payload.getInt("priority"),
                 version = payload.getInt("version"),
                 updatedAt = payload.getString("updated_at"),
+                customRules = payload.optString("custom_rules", ""),
                 configJson = payload.getString("config_json")
             )
         }.getOrElse {

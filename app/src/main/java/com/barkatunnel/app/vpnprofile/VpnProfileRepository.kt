@@ -121,8 +121,10 @@ class VpnProfileRepository(
         if (networkId == CustomConfig.ID) {
             return runCatching {
                 val local = requireNotNull(secureStore.load(networkId))
-                CustomConfig.create(local.protocol, CustomConfig.editable(local))
-            }.getOrElse { throw BarkaBackendException("Configure ton profil CUSTOM VPN.") }
+                require(local.networkId == networkId)
+                CustomShare.rules(local).verify(appContext)
+                CustomConfig.create(local.protocol, CustomConfig.editable(local)).copy(customRules=local.customRules)
+            }.getOrElse { throw BarkaBackendException((it as? CustomConfig.InvalidLink)?.reason ?: "Configure ton profil CUSTOM VPN.") }
         }
         if (secureStore.isMaintenance(networkId)) {
             throw BarkaBackendException("Réseau en maintenance. Réessaie plus tard.")

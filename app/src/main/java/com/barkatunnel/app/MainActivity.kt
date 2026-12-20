@@ -361,10 +361,9 @@ class MainActivity : AppCompatActivity() {
 
         timerController = HomeTimerController(
             onAccessTick = { seconds ->
-                uiBinder.showAccessRemaining(seconds)
-
-                if (seconds <= 0L) {
-                    accessStatus.setText(R.string.no_active_time)
+                if (!showCustomTime()) {
+                    uiBinder.showAccessRemaining(seconds)
+                    if (seconds <= 0L) accessStatus.setText(R.string.no_active_time)
                 }
             },
             onConnectionTick = { seconds ->
@@ -375,6 +374,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
+        timerController.syncAccessRemaining(0L)
         timerController.start()
         AppLogStore.add(this, "Barka Tunnel démarré.")
         refreshNetworkIp()
@@ -1106,6 +1106,22 @@ class MainActivity : AppCompatActivity() {
         lastOrangeInvalidIp = currentCellularIp
     }
 
+    private fun showCustomTime(): Boolean {
+        if (selectedNetwork?.id != "custom_vpn") return false
+        val remaining = customProfiles.remaining()
+        uiBinder.showAccessRemaining(when (remaining) {
+            null -> 0L
+            Long.MAX_VALUE -> com.barkatunnel.app.ui.home.ConnectionTimeFormatter.UNLIMITED_SECONDS
+            else -> remaining
+        })
+        accessStatus.text = when (remaining) {
+            null -> "Configure ton profil"
+            0L -> "Profil expiré"
+            else -> "Profil personnel"
+        }
+        return true
+    }
+
     private fun beginVpnConnection(controller: HomeController) {
         connectionOperationGeneration.incrementAndGet()
         disconnectRequested = false
@@ -1117,7 +1133,7 @@ class MainActivity : AppCompatActivity() {
         )
         handleHomeResult(controller.syncConnection(HomeConnectionState.Connecting))
 
-        if (!isInitialRemoteSyncComplete()) {
+        if (selected?.id != "custom_vpn" && !isInitialRemoteSyncComplete()) {
             pendingConnectAfterInitialSync = true
             ensureInitialRemoteSync()
             return
@@ -1148,7 +1164,7 @@ class MainActivity : AppCompatActivity() {
         pendingConnectAfterInitialSync = false
         pendingConnectAfterVpnPermission = false
         val operationGeneration = connectionOperationGeneration.get()
-        recordConnectionAttemptAsync()
+        if (controller.currentState().selectedNetwork?.id != "custom_vpn") recordConnectionAttemptAsync()
 
         handleHomeResult(controller.syncConnection(HomeConnectionState.Connecting))
 
@@ -1321,9 +1337,7 @@ class MainActivity : AppCompatActivity() {
                     latestState.selectedNetwork
                 )
 
-                uiBinder.showAccess(
-                    latestState.access
-                )
+                if (!showCustomTime()) uiBinder.showAccess(latestState.access)
 
                 uiBinder.showConnection(
                     latestState.connection
@@ -1336,7 +1350,7 @@ class MainActivity : AppCompatActivity() {
             is HomeControllerResult.Message -> {
                 val currentState = homeController?.currentState()
                 currentState?.let {
-                    uiBinder.showAccess(it.access)
+                    if (!showCustomTime()) uiBinder.showAccess(it.access)
                     timerController.syncAccessRemaining(it.access.remainingSeconds)
                     uiBinder.showConnection(it.connection)
                     lastRenderedConnectionState = it.connection
@@ -1360,6 +1374,7 @@ class MainActivity : AppCompatActivity() {
             }
 
             HomeControllerResult.LoginRequired -> {
+                if (showCustomTime()) return
                 AppLogStore.add(this, "Accès non actif : essai ou abonnement requis.")
                 accessRemainingTime.text = "00:00:00"
                 accessStatus.setText(R.string.activate_access_short)

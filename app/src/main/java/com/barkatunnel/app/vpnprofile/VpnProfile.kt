@@ -9,7 +9,8 @@ data class VpnProfile(
     val priority: Int,
     val version: Int,
     val updatedAt: String,
-    val configJson: String
+    val configJson: String,
+    val customRules: String = ""
 )
 
 data class VpnProfileMeta(

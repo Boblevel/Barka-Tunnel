@@ -12,7 +12,8 @@ import android.service.voice.VoiceInteractionSession
 import com.barkatunnel.app.ipfinder.IpFinderActivity
 
 class BarkaAssistantSession(
-    private val appContext: Context
+    private val appContext: Context,
+    private var initialArgs: Bundle? = null
 ) : VoiceInteractionSession(appContext) {
 
     private val handler = Handler(Looper.getMainLooper())
@@ -50,7 +51,11 @@ class BarkaAssistantSession(
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         if (foregroundCycle) return
-        if (args?.getString(BarkaAssistantService.KEY_SESSION_ACTION) !=
+        // Some Android versions pass options only at construction or inside assist context.
+        val command = sequenceOf(args, args?.getBundle("android.intent.extra.ASSIST_CONTEXT"), initialArgs)
+            .filterNotNull().firstOrNull { it.containsKey(BarkaAssistantService.KEY_COMMAND) }
+        initialArgs = null
+        if (command?.getString(BarkaAssistantService.KEY_SESSION_ACTION) !=
             BarkaAssistantService.SESSION_ACTION_SET_AIRPLANE_MODE) {
             finish()
             return
@@ -58,8 +63,8 @@ class BarkaAssistantSession(
 
         handler.removeCallbacksAndMessages(null)
         commandFinished = false
-        requestedState = args.getBoolean(BarkaAssistantService.KEY_AIRPLANE_MODE_ENABLED)
-        val token = args.getLong(BarkaAssistantService.KEY_COMMAND)
+        requestedState = command.getBoolean(BarkaAssistantService.KEY_AIRPLANE_MODE_ENABLED)
+        val token = command.getLong(BarkaAssistantService.KEY_COMMAND)
         if (token < 0 && requestedState && BarkaAssistantService.claimForeground(token)) {
             foregroundToken = token
             foregroundCycle = true

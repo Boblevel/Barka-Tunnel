@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 
-FILES = {'main.py', 'db.py', 'request_protection.py', 'services.py', 'reseller_access.py', 'suggestions.py', 'admin_panel.py', 'vpn_profiles.py', 'vpn_drafts.py'}
+FILES = {'main.py', 'db.py', 'request_protection.py', 'services.py', 'reseller_access.py', 'reseller_panel.py', 'suggestions.py', 'admin_panel.py', 'vpn_profiles.py', 'vpn_drafts.py'}
 ROOT = Path('/opt/Barka-Tunnel/backend')
 
 

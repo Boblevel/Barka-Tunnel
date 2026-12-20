@@ -18,7 +18,7 @@ class DeploymentTest(unittest.TestCase):
                     assert source.count(change['new'])==1
                     source=source.replace(change['new'],change['old'][0],1)
             (root/'app'/name).write_text(source)
-        (root/'app/reseller_panel.py').write_text('# Payment and VPN sentinel\n')
+        (root/'app/payment_gateway.py').write_text('# Payment and VPN sentinel\n')
         for name in ('.env','docker-compose.yml','Dockerfile'):(root/name).write_text('unchanged\n')
     def test_patch_preserves_unrelated_changes_and_is_idempotent(self):
         with tempfile.TemporaryDirectory() as d:
@@ -30,7 +30,7 @@ class DeploymentTest(unittest.TestCase):
                 self.assertEqual(source,(ROOT/'backend/app'/name).read_text()+'\n# live-only change\n')
                 (root/'app'/name).write_text(source)
             self.assertEqual(deploy.merge(root,PATCHES),result)
-            self.assertEqual((root/'app/reseller_panel.py').read_text(),'# Payment and VPN sentinel\n')
+            self.assertEqual((root/'app/payment_gateway.py').read_text(),'# Payment and VPN sentinel\n')
     def test_changes_inside_neighbouring_live_sections_are_preserved(self):
         with tempfile.TemporaryDirectory() as d:
             root=Path(d);self.fixture(root)

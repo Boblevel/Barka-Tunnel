@@ -13,6 +13,8 @@ import android.service.voice.VoiceInteractionService
 class BarkaAssistantService : VoiceInteractionService() {
 
     private val handler = Handler(Looper.getMainLooper())
+    private var destroyed = false
+    private var instanceId = 0L
     private var readyForCommands = false
     private var cycleInProgress = false
     private var requestedAirplaneState: Boolean? = null
@@ -29,11 +31,13 @@ class BarkaAssistantService : VoiceInteractionService() {
 
     override fun onCreate() {
         super.onCreate()
+        instanceId = ++lastInstance
         if (activeService?.readyForCommands != true) activeService = this
     }
 
     override fun onReady() {
         super.onReady()
+        if (destroyed || instanceId != lastInstance) return
         readyForCommands = true
         activeService = this
         // Android can attach the assistant after the search has started.
@@ -56,6 +60,7 @@ class BarkaAssistantService : VoiceInteractionService() {
     }
 
     override fun onDestroy() {
+        destroyed = true
         readyForCommands = false
         handler.removeCallbacksAndMessages(null)
         cycleInProgress = false
@@ -211,7 +216,8 @@ class BarkaAssistantService : VoiceInteractionService() {
 
     companion object {
         internal const val KEY_COMMAND = "ip_finder_command"
-        private var sequence = 0L
+        private var lastInstance = 0L
+        private var sequence = android.os.SystemClock.elapsedRealtime()
         internal fun isReady() = activeService != null
         internal fun canIssueCommands() = activeService?.readyForCommands == true
         private var pendingForeground = 0L
@@ -219,14 +225,17 @@ class BarkaAssistantService : VoiceInteractionService() {
         private var foregroundCancelled = false
         internal fun shouldReportForeground(token: Long) =
             token == runningForeground && !foregroundCancelled
-        internal fun expireForeground(): Boolean {
-            if (pendingForeground == 0L) return false
+        internal fun pendingToken() = pendingForeground
+        internal fun expireForeground(token: Long = pendingForeground): Boolean {
+            if (token == 0L || token != pendingForeground) return false
             pendingForeground = 0L
+            com.barkatunnel.app.ipfinder.IpFinderActivity.closeSearchSession(token)
             return true
         }
         internal fun finishForeground(token: Long): Boolean {
             if (token >= 0L || token != runningForeground) return false
             runningForeground = 0L
+            com.barkatunnel.app.ipfinder.IpFinderActivity.closeSearchSession(token)
             return true
         }
         internal fun canResumeSearch(context: Context) =
@@ -259,7 +268,10 @@ class BarkaAssistantService : VoiceInteractionService() {
         internal fun claimForeground(token: Long): Boolean {
             if (token >= 0 || token != pendingForeground) return false
             pendingForeground = 0
-            if (!com.barkatunnel.app.ipfinder.IpSearchService.active) return false
+            if (!com.barkatunnel.app.ipfinder.IpSearchService.active) {
+                com.barkatunnel.app.ipfinder.IpFinderActivity.closeSearchSession(token)
+                return false
+            }
             foregroundCancelled = false
             runningForeground = token
             return true
@@ -308,7 +320,7 @@ class BarkaAssistantService : VoiceInteractionService() {
         }
 
         fun cancelAirplaneCycle(context: Context) {
-            pendingForeground = 0
+            expireForeground()
             // Let an accepted command restore the radio, but never finish a later search.
             foregroundCancelled = true
             if (!isSelected(context)) return

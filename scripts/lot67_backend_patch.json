@@ -527,5 +527,61 @@
       "def device_connection_attempt(body: DeviceRequest):\n    mark_connection_attempt(body.device_id)"
     ],
     "new": "async def device_connection_attempt(body: DeviceRequest):\n    await asyncio.to_thread(mark_connection_attempt, body.device_id)"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "        cx.execute(\"\"\"CREATE TABLE IF NOT EXISTS app_announcements("
+    ],
+    "new": "        cx.execute(\"\"\"CREATE TABLE IF NOT EXISTS custom_shares(\n            lookup TEXT PRIMARY KEY, blob TEXT NOT NULL, deadline INTEGER NOT NULL)\"\"\")\n        cx.execute(\"CREATE INDEX IF NOT EXISTS custom_deadline ON custom_shares(deadline)\")\n        cx.execute(\"\"\"CREATE TABLE IF NOT EXISTS app_announcements("
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "@app.get(\"/reseller\", response_class=HTMLResponse, include_in_schema=False)"
+    ],
+    "new": "class CustomLookup(AnnouncementModel):\n    lookup: str = AnnouncementField(min_length=64, max_length=64, pattern=r\"^[a-f0-9]{64}$\")\n\n\nclass CustomUpload(CustomLookup):\n    blob: str = AnnouncementField(min_length=40, max_length=65536, pattern=r\"^[a-zA-Z0-9_-]+$\")\n    minutes: int = AnnouncementField(strict=True, ge=1, le=525600)\n\n\n@app.post(\"/v1/custom/share\", status_code=201)\ndef create_custom_share(body: CustomUpload, request: Request, response: Response):\n    # Only opaque encrypted packages. The capability itself never reaches the API.\n    from .request_protection import consume_limits\n    consume_limits([(\"custom-create\", request.client.host if request.client else \"unknown\", 60, 60)])\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    with transaction() as cx:\n        now = now_ts()\n        cx.execute(\"DELETE FROM custom_shares WHERE deadline<=?\", (now,))\n        if cx.execute(\"SELECT count(*) FROM custom_shares\").fetchone()[0] >= 20000:\n            raise HTTPException(503, \"Espace de partage temporairement indisponible\")\n        deadline = now + body.minutes * 60\n        if not cx.execute(\"INSERT OR IGNORE INTO custom_shares VALUES(?,?,?)\",\n                          (body.lookup, body.blob, deadline)).rowcount:\n            raise HTTPException(409, \"Code indisponible\")\n    return {\"deadline\": deadline}\n\n\n@app.post(\"/v1/custom/import\")\ndef import_custom_share(body: CustomLookup, response: Response):\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    cx = connect()\n    try:\n        row = cx.execute(\"SELECT blob,deadline FROM custom_shares WHERE lookup=?\", (body.lookup,)).fetchone()\n        now = now_ts()\n        if not row or row[\"deadline\"] <= now:\n            raise HTTPException(410, \"Code incorrect ou expiré\", headers={\"Cache-Control\":\"no-store\"})\n        return {\"blob\": row[\"blob\"], \"now\": now}\n    finally:\n        cx.close()\n\n\n@app.get(\"/reseller\", response_class=HTMLResponse, include_in_schema=False)"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "async function loadAllCodes(path){let rows=[];for(let offset=0;;offset+=200){const page=await api(path+'?limit=200&offset='+offset);rows.push(...page);if(page.length<200)return rows}}"
+    ],
+    "new": "let codeGeneration=0, accountGeneration=0, quotaGeneration=0, loadingCodes=false, quotaPending=false;\nasync function loadAllCodes(path,current){\n const rows=[];\n for(let offset=0;current();offset+=200){\n  const page=await api(path+'?limit=200&offset='+offset);\n  if(!current())return;\n  rows.push(...page);\n  const complete=page.length<200;\n  if(!offset||complete){\n   latestCodes=rows.slice();renderCodes();renderRecentCodes();\n   if(!complete)$('codeCount').textContent+=' · chargement…';\n  }\n  if(complete)return;\n }\n}"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "async function refreshAll(){void refreshQuota();try{const results=await Promise.all([api('/v1/reseller/account'),api('/v1/reseller/stats'),loadAllCodes('/v1/reseller/codes')]);renderAccount(results[0]);renderStats(results[1]);latestCodes=results[2];renderCodes();renderRecentCodes()}catch(e){if(e.status===401){await logout();$('loginStatus').innerHTML='<div class=\"status bad\">'+esc(e.message)+'</div>'}else alert(e.message)}}"
+    ],
+    "new": "async function refreshAll(){\n const token=TOKEN, id=++accountGeneration;\n return Promise.all([loadCodesAndStats(),api('/v1/reseller/account').then(data=>{\n  if(token===TOKEN&&id===accountGeneration)renderAccount(data)\n }).catch(e=>{if(token===TOKEN&&id===accountGeneration&&e.status!==401)alert(e.message)})])\n}"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "async function loadCodesAndStats(){void refreshQuota();try{const results=await Promise.all([loadAllCodes('/v1/reseller/codes'),api('/v1/reseller/stats')]);latestCodes=results[0];renderCodes();renderRecentCodes();renderStats(results[1])}catch(e){if(e.status===401){await logout();$('loginStatus').innerHTML='<div class=\"status bad\">'+esc(e.message)+'</div>'}else alert(e.message)}}"
+    ],
+    "new": "async function loadCodesAndStats(){\n if(!TOKEN)return;\n const token=TOKEN, id=++codeGeneration;\n const current=()=>TOKEN===token&&codeGeneration===id;\n loadingCodes=true;\n void refreshQuota(true);\n try{\n  await Promise.all([loadAllCodes('/v1/reseller/codes',current),\n   api('/v1/reseller/stats').then(data=>{if(current())renderStats(data)})])\n }catch(e){\n  if(!current())return;\n  if(e.status===401){await logout();$('loginStatus').innerHTML='<div class=\"status bad\">'+esc(e.message)+'</div>'}\n  else alert(e.message)\n }finally{if(id===codeGeneration)loadingCodes=false}\n}"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "async function refreshQuota(){if(!TOKEN||document.hidden)return;try{renderQuota(await api('/v1/reseller/quota'))}catch(e){if(e.status===401)await logout()}}"
+    ],
+    "new": "async function refreshQuota(force=false){\n if(!TOKEN||document.hidden||(quotaPending&&!force))return;\n const token=TOKEN,id=++quotaGeneration;quotaPending=true;\n try{const quota=await api('/v1/reseller/quota');if(token===TOKEN&&id===quotaGeneration)renderQuota(quota)}\n catch(e){if(e.status===401&&token===TOKEN&&id===quotaGeneration)await logout()}\n finally{if(id===quotaGeneration)quotaPending=false}\n}"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "setInterval(()=>{if(TOKEN)loadCodesAndStats().catch(()=>{})},60000);"
+    ],
+    "new": "setInterval(()=>{if(TOKEN&&!document.hidden&&!loadingCodes)loadCodesAndStats().catch(()=>{})},60000);"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "async function logout(){clearPanelView();"
+    ],
+    "new": "async function logout(){++codeGeneration;++accountGeneration;++quotaGeneration;loadingCodes=quotaPending=false;latestCodes=[];renderCodes();renderRecentCodes();clearPanelView();"
   }
 ]

@@ -48,6 +48,7 @@ class IpFinderActivity : AppCompatActivity() {
         override fun run() {
             if (isDestroyed || isFinishing) return
             refreshNetworkState()
+            refreshAssistantState()
             displayHandler.postDelayed(this, NETWORK_POLL_DELAY_MS)
         }
     }
@@ -200,7 +201,14 @@ class IpFinderActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onLocalVoiceInteractionStarted() {
+        super.onLocalVoiceInteractionStarted()
+        // A delayed Android callback must not keep a timed-out session attached.
+        if (localOwner?.get() !== this || localToken == 0L) runCatching { stopLocalVoiceInteraction() }
+    }
+
     override fun onDestroy() {
+        if (localOwner?.get() === this && !IpSearchService.active) closeSearchSession(localToken)
         if (networkRegistered) connectivityManager.unregisterNetworkCallback(networkCallback)
         networkRegistered = false
         searching = false
@@ -343,8 +351,6 @@ class IpFinderActivity : AppCompatActivity() {
 
     private fun startSearch() {
         searchPatterns = parsePatterns(ipInput.text.toString())
-        val current = currentVisibleIpv4()
-        if (current != null && matchesSearchPattern(current)) { refreshNetworkState(); vibrateOnce(); return }
         if (isWifiActive()) {
             Toast.makeText(
                 this,
@@ -354,6 +360,8 @@ class IpFinderActivity : AppCompatActivity() {
             return
         }
 
+        val current = currentVisibleIpv4()
+        if (current != null && matchesSearchPattern(current)) { refreshNetworkState(); vibrateOnce(); return }
         if (!BarkaAssistantService.isSelected(this)) {
             Toast.makeText(
                 this,
@@ -487,13 +495,28 @@ class IpFinderActivity : AppCompatActivity() {
     companion object {
         // The search service and activity lifecycle callbacks run on the main thread.
         private var foreground: WeakReference<IpFinderActivity>? = null
+        private var localOwner: WeakReference<IpFinderActivity>? = null
+        private var localToken = 0L
+        internal fun closeSearchSession(token: Long) {
+            if (token == 0L || token != localToken) return
+            val owner = localOwner?.get()
+            localOwner = null
+            localToken = 0L
+            if (Build.VERSION.SDK_INT >= 24) runCatching { owner?.stopLocalVoiceInteraction() }
+        }
+
         internal fun openSearchSession(args: Bundle, local: Boolean): Boolean {
             val screen = foreground?.get() ?: return false
             if (screen.isFinishing || screen.isDestroyed || !screen.hasWindowFocus()) return false
             if (local && Build.VERSION.SDK_INT >= 24 && runCatching {
                     if (!screen.isLocalVoiceInteractionSupported) false
-                    else { screen.startLocalVoiceInteraction(args); true }
-                }.getOrDefault(false)) return true
+                    else {
+                        localOwner = WeakReference(screen)
+                        localToken = args.getLong(BarkaAssistantService.KEY_COMMAND)
+                        screen.startLocalVoiceInteraction(args)
+                        true
+                    }
+                }.onFailure { closeSearchSession(args.getLong(BarkaAssistantService.KEY_COMMAND)) }.getOrDefault(false)) return true
             return runCatching { screen.showAssist(args) }.getOrDefault(false)
         }
         private var visibleActivities = 0

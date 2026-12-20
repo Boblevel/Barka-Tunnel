@@ -7,5 +7,5 @@ import android.service.voice.VoiceInteractionSessionService
 class BarkaAssistantSessionService : VoiceInteractionSessionService() {
 
     override fun onNewSession(args: Bundle?): VoiceInteractionSession =
-        BarkaAssistantSession(this)
+        BarkaAssistantSession(this,args)
 }

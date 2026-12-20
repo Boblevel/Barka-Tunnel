@@ -64,9 +64,11 @@ internal object CustomConfig {
         return JSONObject(profile.configJson)
     }
 
-    fun export(profile: VpnProfile): String =
-        JSONObject().put("format","BarkaTunnel/1").put("protocol",profile.protocol.name)
+    fun export(profile: VpnProfile): String {
+        require(profile.customRules.isEmpty())
+        return JSONObject().put("format","BarkaTunnel/1").put("protocol",profile.protocol.name)
             .put("config",editable(profile)).toString()
+    }
 
     class InvalidLink(val reason: String) : IllegalArgumentException(reason)
     data class Import(val profile: VpnProfile, val ignoredInsecure: Boolean = false)

@@ -83,21 +83,22 @@ class HomeController(
             return HomeControllerResult.State(currentState())
         }
 
-        val generation = synchronized(stateLock) { accessGeneration }
-        val refreshedAccess = runtime.accessController.prepareConnectionAccess()
-        updateState { if (generation == accessGeneration) it.copy(access = refreshedAccess) else it }
+        if (network.id != com.barkatunnel.app.vpnprofile.CustomConfig.ID) {
+            val generation = synchronized(stateLock) { accessGeneration }
+            val refreshedAccess = runtime.accessController.prepareConnectionAccess()
+            updateState { if (generation == accessGeneration) it.copy(access = refreshedAccess) else it }
 
-        if (isCancellationRequested()) {
-            return HomeControllerResult.State(currentState())
+            if (isCancellationRequested()) {
+                return HomeControllerResult.State(currentState())
+            }
+
+            if (!currentState().access.allowed) {
+                updateState { it.copy(connection = HomeConnectionState.Disconnected) }
+                return HomeControllerResult.Message(
+                    "Aucun accès actif."
+                )
+            }
         }
-
-        if (!currentState().access.allowed) {
-            updateState { it.copy(connection = HomeConnectionState.Disconnected) }
-            return HomeControllerResult.Message(
-                "Aucun accès actif."
-            )
-        }
-
         updateState { it.copy(connection = HomeConnectionState.Connecting) }
 
         val vpnResult = runtime.vpnCoordinator.connect(

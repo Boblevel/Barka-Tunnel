@@ -139,6 +139,9 @@ async def lifespan(_: FastAPI):
     settings.validate_runtime()
     init_db()
     with transaction() as cx:
+        cx.execute("""CREATE TABLE IF NOT EXISTS custom_shares(
+            lookup TEXT PRIMARY KEY, blob TEXT NOT NULL, deadline INTEGER NOT NULL)""")
+        cx.execute("CREATE INDEX IF NOT EXISTS custom_deadline ON custom_shares(deadline)")
         cx.execute("""CREATE TABLE IF NOT EXISTS app_announcements(
             id INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT UNIQUE NOT NULL,
             title TEXT NOT NULL, message TEXT NOT NULL, created INTEGER NOT NULL)""")
@@ -977,6 +980,47 @@ def admin_panel():
             ),
         },
     )
+
+
+class CustomLookup(AnnouncementModel):
+    lookup: str = AnnouncementField(min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$")
+
+
+class CustomUpload(CustomLookup):
+    blob: str = AnnouncementField(min_length=40, max_length=65536, pattern=r"^[a-zA-Z0-9_-]+$")
+    minutes: int = AnnouncementField(strict=True, ge=1, le=525600)
+
+
+@app.post("/v1/custom/share", status_code=201)
+def create_custom_share(body: CustomUpload, request: Request, response: Response):
+    # Only opaque encrypted packages. The capability itself never reaches the API.
+    from .request_protection import consume_limits
+    consume_limits([("custom-create", request.client.host if request.client else "unknown", 60, 60)])
+    response.headers["Cache-Control"] = "no-store"
+    with transaction() as cx:
+        now = now_ts()
+        cx.execute("DELETE FROM custom_shares WHERE deadline<=?", (now,))
+        if cx.execute("SELECT count(*) FROM custom_shares").fetchone()[0] >= 20000:
+            raise HTTPException(503, "Espace de partage temporairement indisponible")
+        deadline = now + body.minutes * 60
+        if not cx.execute("INSERT OR IGNORE INTO custom_shares VALUES(?,?,?)",
+                          (body.lookup, body.blob, deadline)).rowcount:
+            raise HTTPException(409, "Code indisponible")
+    return {"deadline": deadline}
+
+
+@app.post("/v1/custom/import")
+def import_custom_share(body: CustomLookup, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    cx = connect()
+    try:
+        row = cx.execute("SELECT blob,deadline FROM custom_shares WHERE lookup=?", (body.lookup,)).fetchone()
+        now = now_ts()
+        if not row or row["deadline"] <= now:
+            raise HTTPException(410, "Code incorrect ou expiré", headers={"Cache-Control":"no-store"})
+        return {"blob": row["blob"], "now": now}
+    finally:
+        cx.close()
 
 
 @app.get("/reseller", response_class=HTMLResponse, include_in_schema=False)

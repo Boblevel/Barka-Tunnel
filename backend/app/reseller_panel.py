@@ -87,7 +87,21 @@ function creationDate(v){if(!v)return '—';const d=new Date(v);if(Number.isNaN(
 
 const IS_RESELLER=true;
 
-async function loadAllCodes(path){let rows=[];for(let offset=0;;offset+=200){const page=await api(path+'?limit=200&offset='+offset);rows.push(...page);if(page.length<200)return rows}}
+let codeGeneration=0, accountGeneration=0, quotaGeneration=0, loadingCodes=false, quotaPending=false;
+async function loadAllCodes(path,current){
+ const rows=[];
+ for(let offset=0;current();offset+=200){
+  const page=await api(path+'?limit=200&offset='+offset);
+  if(!current())return;
+  rows.push(...page);
+  const complete=page.length<200;
+  if(!offset||complete){
+   latestCodes=rows.slice();renderCodes();renderRecentCodes();
+   if(!complete)$('codeCount').textContent+=' · chargement…';
+  }
+  if(complete)return;
+ }
+}
 function codeMatches(c,q,st,redeem=false){return (!st||c.status===st)&&(!q||(redeem?[c.code,c.status]:[c.code,c.plan_id,planLabel(c.plan_id),c.status,statusLabel(c.status),c.code_type]).some(v=>String(v||'').toLowerCase().includes(q)))}
 let bulkBusy=false;
 async function deleteFiltered(kind){if(bulkBusy)return;const prefix=IS_RESELLER?'code':kind==='redeem'?'code':'subscription';const selected=$(prefix+'Status').value||'all';const body={kind,status:selected,query:$(prefix+'Search').value.trim()};if(selected==='all'&&!body.query){alert('Choisissez un filtre avant de supprimer des codes.');return}const base='/v1/reseller/codes';bulkBusy=true;try{const preview=await api(base+'/filter-preview',{method:'POST',body:JSON.stringify(body)});if(!preview.count){alert('Aucun code correspondant à supprimer.');return}if(!confirm('Supprimer les '+preview.count+' codes du filtre « '+(selected==='all'?'Tous les statuts':statusLabel(selected))+' »'+(body.query?' (recherche : '+body.query+')':'')+' ? Le temps restant associé sera retiré. Les autres codes seront conservés.'))return;const result=await api(base+'/delete-filtered',{method:'POST',body:JSON.stringify({...body,fingerprint:preview.fingerprint})});alert(result.message);if(IS_RESELLER){['subscriptionResult','testResult'].forEach(id=>{$(id).classList.add('hidden');$(id).dataset.code=''});await loadCodesAndStats()}else{$('subscriptionGenerated').textContent='';$('generated').textContent='';await loadCodes();await loadStats()}}catch(e){alert(e.message)}finally{bulkBusy=false}}
@@ -129,20 +143,45 @@ function toggleMenu(force){const app=$('app');if(!app)return;const next=typeof f
 function showPage(name,btn){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const meta=pageMeta[name]||pageMeta.dashboard;$('topTitle').textContent=meta[0];$('topSubtitle').textContent=meta[1];toggleMenu(false);window.scrollTo({top:0,behavior:'smooth'})}
 function showLoggedIn(on){$('loginCard').classList.toggle('hidden',on);$('app').classList.toggle('hidden',!on)}
 async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);const username=$('username').value.trim(),password=$('password').value;if(!username||!password)return;loginBusy=true;$('loginStatus').innerHTML='<div class="status">Connexion…</div>';try{const d=await api('/v1/reseller/login',{method:'POST',body:JSON.stringify({username,password})});lastQuota=null;TOKEN=d.token;sessionStorage.setItem('barka_reseller_token',TOKEN);$('password').value='';$('loginStatus').innerHTML='';showLoggedIn(true);await refreshAll()}catch(e){$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}finally{loginBusy=false}}
-async function logout(){clearPanelView();try{if(TOKEN)await api('/v1/reseller/logout',{method:'POST'})}catch{}TOKEN='';sessionStorage.removeItem('barka_reseller_token');showLoggedIn(false);toggleMenu(false)}
-async function refreshAll(){void refreshQuota();try{const results=await Promise.all([api('/v1/reseller/account'),api('/v1/reseller/stats'),loadAllCodes('/v1/reseller/codes')]);renderAccount(results[0]);renderStats(results[1]);latestCodes=results[2];renderCodes();renderRecentCodes()}catch(e){if(e.status===401){await logout();$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}else alert(e.message)}}
+async function logout(){++codeGeneration;++accountGeneration;++quotaGeneration;loadingCodes=quotaPending=false;latestCodes=[];renderCodes();renderRecentCodes();clearPanelView();try{if(TOKEN)await api('/v1/reseller/logout',{method:'POST'})}catch{}TOKEN='';sessionStorage.removeItem('barka_reseller_token');showLoggedIn(false);toggleMenu(false)}
+async function refreshAll(){
+ const token=TOKEN, id=++accountGeneration;
+ return Promise.all([loadCodesAndStats(),api('/v1/reseller/account').then(data=>{
+  if(token===TOKEN&&id===accountGeneration)renderAccount(data)
+ }).catch(e=>{if(token===TOKEN&&id===accountGeneration&&e.status!==401)alert(e.message)})])
+}
 function renderAccount(account){$('accountName').textContent=account.username;$('accountExpiry').textContent=formatDate(account.expires_at)}
 async function resetStats(){const confirmation=prompt('Réinitialiser uniquement vos compteurs ? Vos codes, abonnements et journaux sont conservés. Tapez exactement oui pour valider.');if(confirmation===null)return;if(confirmation!=='oui'){alert('Confirmation incorrecte. Aucune modification.');return}try{const d=await api('/v1/reseller/stats/reset',{method:'POST',body:JSON.stringify({confirmation})});await loadCodesAndStats();alert(d.message)}catch(e){alert(e.message)}}
 function renderStats(stats){if(stats.quota)renderQuota(stats.quota);$('statsResetInfo').textContent=stats.stats_reset_at?'Compteurs depuis le '+formatDate(stats.stats_reset_at)+'. Vos codes et leur historique sont conservés.':'Historique complet.';const items=[['Total des codes',stats.total],['Codes disponibles',stats.available],['Actifs / utilisés',stats.active],['Codes expirés',stats.expired]];$('stats').innerHTML=items.map((item,index)=>'<div class="stat '+(index===3?'expired-stat':'')+'"><b>'+esc(item[1])+'</b><span>'+esc(item[0])+'</span></div>').join('')}
 function codeRow(c){const expired=c.status==='expired';return '<div class="code-row '+(expired?'expired':c.status==='redeemed'?'in-use':'')+'"><div class="row mobile-stack"><div><div class="code">'+esc(c.code)+'</div><div class="small">'+esc(planLabel(c.plan_id))+' • <span class="'+(expired?'expired-label':'')+'">'+esc(statusLabel(c.status))+'</span></div><div class="small">Créé : '+creationDate(c.created_at)+' • Expire : '+formatDate(c.expires_at)+'</div></div><div class="code-actions">'+(c.status==='issued'||c.status==='redeemed'||c.status==='revoked'?'<button class="secondary" onclick="setCodeFrozen(\''+c.code+'\','+(c.status!=='revoked')+')">'+(c.status==='revoked'?'RÉACTIVER':'GELER')+'</button>':'')+'<button class="danger" onclick="deleteCode(\''+c.code+'\')">SUPPRIMER</button></div></div></div>'}
 function renderRecentCodes(){$('recentCodes').innerHTML=latestCodes.length?latestCodes.slice(0,5).map(codeRow).join(''):'<div class="status">Aucun code généré.</div>'}
 function renderCodes(){const q=($('codeSearch')?.value||'').trim().toLowerCase();const selected=$('codeStatus')?.value||'';const filtered=!!(q||selected);$('codeDeleteFiltered').classList.toggle('hidden',!filtered);$('codeDeleteInfo').classList.toggle('hidden',!filtered);const list=latestCodes.filter(c=>codeMatches(c,q,selected));$('codeCount').textContent=list.length+' code'+(list.length>1?'s':'')+' affiché'+(list.length>1?'s':'');$('codes').innerHTML=list.length?list.map(codeRow).join(''):'<div class="status">Aucun code correspondant.</div>'}
-async function loadCodesAndStats(){void refreshQuota();try{const results=await Promise.all([loadAllCodes('/v1/reseller/codes'),api('/v1/reseller/stats')]);latestCodes=results[0];renderCodes();renderRecentCodes();renderStats(results[1])}catch(e){if(e.status===401){await logout();$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}else alert(e.message)}}
+async function loadCodesAndStats(){
+ if(!TOKEN)return;
+ const token=TOKEN, id=++codeGeneration;
+ const current=()=>TOKEN===token&&codeGeneration===id;
+ loadingCodes=true;
+ void refreshQuota(true);
+ try{
+  await Promise.all([loadAllCodes('/v1/reseller/codes',current),
+   api('/v1/reseller/stats').then(data=>{if(current())renderStats(data)})])
+ }catch(e){
+  if(!current())return;
+  if(e.status===401){await logout();$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}
+  else alert(e.message)
+ }finally{if(id===codeGeneration)loadingCodes=false}
+}
 function showResult(targetId,label,code){const target=$(targetId);target.classList.remove('hidden');target.className='result';target.dataset.code=code;target.innerHTML='<div class="title">'+esc(label)+'</div><div class="code">'+esc(code)+'</div><div style="height:9px"></div><button class="secondary" onclick="copyText(\''+code+'\')">COPIER LE CODE</button>'}
 async function copyText(text){try{await navigator.clipboard.writeText(text)}catch{const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove()}}
 let generationBusy=false,lastQuota=null;
 function renderQuota(q){if(lastQuota&&(q.starts_at<lastQuota.starts_at||(q.starts_at===lastQuota.starts_at&&((q.revision||0)<(lastQuota.revision||0)||((q.revision||0)===(lastQuota.revision||0)&&q.used<lastQuota.used)))))return;lastQuota=q;$('quotaBox').classList.toggle('empty',q.remaining===0);$('quotaBox').classList.toggle('active',q.used>0&&q.remaining>0);$('quotaNumber').textContent=q.used;$('quotaText').textContent=q.used+' / '+q.limit+' codes utilisés';$('quotaPeriod').textContent=q.ends_at?'Expiration du compte et du quota : '+formatDate(new Date(q.ends_at*1000).toISOString()):'Abonnement terminé';$('quotaHelp').textContent=q.remaining===0?'Quota plein : génération bloquée jusqu’à ce qu’une place soit disponible ou que l’administrateur modifie le quota.':q.remaining+' place(s) disponible(s).';$('quotaArc').style.strokeDashoffset=String(207.35*(1-(q.limit?Math.min(1,q.used/q.limit):0)));$('generateSubscriptionButton').disabled=generationBusy||q.remaining===0}
-async function refreshQuota(){if(!TOKEN||document.hidden)return;try{renderQuota(await api('/v1/reseller/quota'))}catch(e){if(e.status===401)await logout()}}
+async function refreshQuota(force=false){
+ if(!TOKEN||document.hidden||(quotaPending&&!force))return;
+ const token=TOKEN,id=++quotaGeneration;quotaPending=true;
+ try{const quota=await api('/v1/reseller/quota');if(token===TOKEN&&id===quotaGeneration)renderQuota(quota)}
+ catch(e){if(e.status===401&&token===TOKEN&&id===quotaGeneration)await logout()}
+ finally{if(id===quotaGeneration)quotaPending=false}
+}
 function generationId(){if(typeof crypto.randomUUID==='function')return crypto.randomUUID();const bytes=new Uint8Array(16);crypto.getRandomValues(bytes);bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');return hex.slice(0,8)+'-'+hex.slice(8,12)+'-'+hex.slice(12,16)+'-'+hex.slice(16,20)+'-'+hex.slice(20)}
 const pendingGenerations=new Map();
 function forgetGeneration(key){pendingGenerations.set(key,null);try{sessionStorage.removeItem(key)}catch{}}
@@ -163,7 +202,7 @@ async function setCodeFrozen(code,frozen){
 }
 async function deleteCode(code){if(!confirm('Supprimer ce code ? S’il est déjà utilisé, son temps restant sera retiré.'))return;try{const d=await api('/v1/reseller/codes/delete',{method:'POST',body:JSON.stringify({code})});if(!d.success)throw new Error(d.message);['subscriptionResult','testResult'].forEach(id=>{const el=$(id);if((el.dataset.code||'')===code){el.classList.add('hidden');el.dataset.code=''}});await loadCodesAndStats()}catch(e){alert(e.message)}}
 async function restore(){if(!TOKEN)return;showLoggedIn(true);await refreshAll();restorePanelView()}
-setInterval(()=>{if(TOKEN)loadCodesAndStats().catch(()=>{})},60000);
+setInterval(()=>{if(TOKEN&&!document.hidden&&!loadingCodes)loadCodesAndStats().catch(()=>{})},60000);
 restore();
 
 // Submit after typing settles, once per edited value; cap automatic attempts.

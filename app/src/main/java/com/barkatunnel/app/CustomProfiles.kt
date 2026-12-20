@@ -1,6 +1,7 @@
 package com.barkatunnel.app
 
 import android.content.*
+import com.barkatunnel.app.backend.BarkaBackendClient
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -27,25 +28,27 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
                     while (true) {
                         val n = input.read(chunk)
                         if (n < 0) break
-                        require(n > 0 && out.size()+n <= CustomConfig.LIMIT)
+                        require(n > 0 && out.size()+n <= CustomShare.MAX_BYTES)
                         out.write(chunk,0,n)
                     }
                 }
-                CustomConfig.read(out.toString("UTF-8"))
+                out.toString("UTF-8")
             }
             activity.runOnUiThread {
-                if (!activity.isDestroyed && !activity.isFinishing) result.fold(::preview,::invalid)
+                if (!activity.isDestroyed && !activity.isFinishing) result.fold(::readText,::invalid)
             }
         }.start()
     }
     private val save = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
-        if (uri == null) return@registerForActivityResult
-        val profile = active() ?: return@registerForActivityResult
+        val bytes = pendingFile
+        pendingFile=null
+        if(uri==null) return@registerForActivityResult
+        if(bytes==null) { info("Relance l’export du fichier."); return@registerForActivityResult }
         Thread {
             val ok = runCatching {
                 require(uri.scheme == "content")
                 requireNotNull(activity.contentResolver.openOutputStream(uri,"wt")).use {
-                    it.write(CustomConfig.export(profile).toByteArray())
+                    it.write(bytes)
                 }
             }.isSuccess
             activity.runOnUiThread { info(if (ok) "Fichier .bt exporté." else "Écriture impossible.") }
@@ -56,30 +59,133 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
         ?: "Import impossible. Vérifie le fichier .bt ou le lien VLESS WebSocket ou TCP.")
     private fun preview(result: CustomConfig.Import) =
         edit(result.profile.protocol,CustomConfig.editable(result.profile),result.ignoredInsecure)
-    fun transfers() {
-        dialog().setTitle("CUSTOM VPN").setItems(arrayOf("Importer du presse-papiers","Ouvrir un fichier .bt",
-            "Copier le profil personnel","Exporter en fichier .bt","Créer ou modifier un profil")) { _, i ->
-            when(i) {
-                0 -> runCatching { CustomConfig.read(paste()) }.fold(::preview,::invalid)
-                1 -> open.launch(arrayOf("*/*"))
-                4 -> choose()
-                else -> {
-                    val p = active()
-                    if (p == null) info("Enregistre un profil CUSTOM VPN avant de l’exporter.")
-                    else dialog().setTitle("Partager le profil personnel ?")
-                        .setMessage("Le profil ${CustomConfig.labels[p.protocol]} contient tes identifiants en clair. Partage-le uniquement avec une personne de confiance.")
-                        .setNegativeButton("Annuler",null).setPositiveButton("Continuer") { _,_ ->
-                            if (i == 3) save.launch("Barka.bt")
-                            else runCatching {
-                                val clip = ClipData.newPlainText("Barka.bt",CustomConfig.export(p))
-                                if (android.os.Build.VERSION.SDK_INT >= 24)
-                                    clip.description.extras = android.os.PersistableBundle().apply {
-                                        putBoolean("android.content.extra.IS_SENSITIVE",true)
-                                    }
-                                clipboard.setPrimaryClip(clip)
-                                info("Profil copié.")
-                            }.onFailure { info("Copie impossible.") }
+    private var pendingFile: ByteArray? = null
+    private var activeClock: CustomShare.Clock? = null
+    fun remaining(): Long? {
+        val clock=activeClock ?: active()?.let { CustomShare.Clock(CustomShare.rules(it)) }?.also { activeClock=it }
+        return clock?.remaining()
+    }
+    private fun copy(value: String) {
+        runCatching {
+            val clip=ClipData.newPlainText("Barka",value)
+            if(android.os.Build.VERSION.SDK_INT>=24) clip.description.extras=android.os.PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE",true)
+            }
+            clipboard.setPrimaryClip(clip)
+            info("Copié.")
+        }.onFailure { info("Copie impossible.") }
+    }
+    private fun ask(title: String, action: (String)->Unit) {
+        val input=EditText(activity).apply {
+            isSingleLine=true; hint="BT-…"
+            inputType=android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setText(paste().trim().takeIf { it.matches(Regex("BT-[A-Za-z0-9_-]{22}")) }.orEmpty())
+        }
+        dialog().setTitle(title).setView(input).setNegativeButton("Annuler",null)
+            .setPositiveButton("Importer") { _,_->action(input.text.toString().trim()) }.show()
+    }
+    private fun ready() = !activity.isFinishing && !activity.isDestroyed
+    private var busy=false
+    private fun <T> background(error: String, task: ()->T, done: (T)->Unit) {
+        if(busy) { info("Transfert déjà en cours."); return }
+        busy=true
+        Thread {
+            val result=runCatching(task)
+            activity.runOnUiThread {
+                busy=false
+                if(ready())result.fold(done) { info((it as? CustomConfig.InvalidLink)?.reason ?: error) }
+            }
+        }.start()
+    }
+    private fun receive(p: VpnProfile) {
+        if(p.customRules.isEmpty()) { preview(CustomConfig.Import(p)); return }
+        val rules=CustomShare.rules(p)
+        val until=if(rules.deadline==0L) "Illimité" else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(rules.deadline*1000L))
+        dialog().setTitle("Profil verrouillé").setMessage("Validité · "+until+"\nLe profil personnel actif sera remplacé.")
+            .setNegativeButton("Annuler",null).setPositiveButton("Importer") { _,_->
+                runCatching { rules.verify(activity);store.save(p) }.onSuccess { activeClock=null;selected() }
+                    .onFailure { info((it as? CustomConfig.InvalidLink)?.reason ?: "Import impossible.") }
+            }.show()
+    }
+    private fun readText(text: String) {
+        runCatching {
+            val json=if(text.trimStart().startsWith("{")) JSONObject(text) else null
+            if(json?.optString("format")==CustomShare.FORMAT) {
+                val blob=requireNotNull(json).getString("blob")
+                ask("Clé du fichier .bt") { code->
+                    background("Clé incorrecte ou fichier altéré.",{
+                        CustomShare.unseal(code,blob).also { CustomShare.rules(it).verify(activity) }
+                    },::receive)
+                }
+            } else preview(CustomConfig.read(text))
+        }.onFailure(::invalid)
+    }
+    private fun importCloud() = ask("Importer un Cloud") { code->
+        background("Code incorrect, expiré ou serveur indisponible.",{
+            val data=BarkaBackendClient(activity).importCustom(CustomShare.lookup(code))
+            CustomShare.unseal(code,data.getString("blob")).also { CustomShare.rules(it).verify(activity,data.getLong("now")) }
+        },::receive)
+    }
+    private fun sendFile(name: String, bytes: ByteArray, share: Boolean) {
+        if(!share) {
+            pendingFile=bytes
+            runCatching { save.launch(name) }.onFailure { pendingFile=null;info("Sélecteur de fichiers indisponible.") }
+            return
+        }
+        background("Partage indisponible.",{
+            val root=java.io.File(activity.cacheDir,"bt-share")
+            root.mkdirs()
+            root.listFiles()?.filter { it.lastModified()<System.currentTimeMillis()-86400000L }?.forEach { it.deleteRecursively() }
+            val dir=java.io.File(root,java.util.UUID.randomUUID().toString())
+            check(dir.mkdir())
+            val file=java.io.File(dir,name).apply { writeBytes(bytes) }
+            androidx.core.content.FileProvider.getUriForFile(activity,activity.packageName+".apk-provider",file)
+        }) { uri->
+            val send=Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM,uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            runCatching { activity.startActivity(Intent.createChooser(send,"Partager le fichier .bt")) }.onFailure { info("Partage indisponible.") }
+        }
+    }
+    private fun export(p: VpnProfile,cloud: Boolean) {
+        CustomTransferForm(activity,cloud).show { name,rules,ttl,share->
+            if(!cloud&&!rules.protected) {
+                sendFile(name,CustomConfig.export(p).toByteArray(),share)
+            } else {
+                background("Création impossible. Vérifie la connexion et la disponibilité du service.",{
+                    val packet=CustomShare.seal(p,rules)
+                    if(cloud) BarkaBackendClient(activity).publishCustom(JSONObject().put("lookup",CustomShare.lookup(packet.code))
+                        .put("blob",packet.blob).put("minutes",ttl)).getLong("deadline")
+                    packet
+                }) { packet->
+                    val message=if(cloud) "Import disponible pendant "+ttl+" min. Transmets ce code en privé."
+                        else "Conserve cette clé. Envoie-la séparément au destinataire du fichier."
+                    dialog().setTitle(if(cloud) "Code Cloud" else "Clé du fichier .bt")
+                        .setMessage(message+"\n\n"+packet.code).setNegativeButton("Fermer",null)
+                        .setPositiveButton(if(cloud) "Copier" else "Copier et continuer") { _,_->
+                            copy(packet.code)
+                            if(!cloud) sendFile(name,packet.file().toByteArray(),share)
                         }.show()
+                }
+            }
+        }
+    }
+    fun transfers() {
+        dialog().setTitle("CUSTOM VPN").setItems(arrayOf("Import config et profil","Ouvrir un fichier .bt",
+            "Exporter en fichier .bt","Créer un Cloud","Importer un Cloud","Copier config",
+            "Créer ou modifier un profil","Copier mon HWID")) { _,i->
+            when(i) {
+                0 -> readText(paste())
+                1 -> open.launch(arrayOf("*/*"))
+                4 -> importCloud()
+                6 -> choose()
+                7 -> CustomShare.device(activity).let { if(it.isEmpty()) info("HWID indisponible.") else copy(it) }
+                else -> {
+                    val p=active()
+                    if(p==null) info("Enregistre un profil CUSTOM VPN avant de l’exporter.")
+                    else if(p.customRules.isNotEmpty()) info("Profil verrouillé. Copie et export interdits.")
+                    else if(i==5) dialog().setTitle("Copier config").setMessage("Cette copie contient les identifiants en clair.")
+                        .setNegativeButton("Annuler",null).setPositiveButton("Copier") { _,_->copy(CustomConfig.export(p)) }.show()
+                    else export(p,i==3)
                 }
             }
         }.show()
@@ -93,8 +199,8 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
             if (current != null && index == 0) selected()
             else {
                 val protocol = CustomConfig.labels.keys.elementAt(index - if(current == null) 0 else 1)
-                val old = current?.takeIf { it.protocol == protocol } ?: store.load("custom_${protocol.name}")
-                edit(protocol,old?.let { JSONObject(it.configJson) } ?: JSONObject())
+                val old = current?.takeIf { it.protocol == protocol && it.customRules.isEmpty() } ?: store.load("custom_${protocol.name}")
+                edit(protocol,old?.takeIf { it.customRules.isEmpty() }?.let { JSONObject(it.configJson) } ?: JSONObject())
             }
         }.show()
     }
@@ -119,7 +225,7 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
             runCatching {
                 store.save(p.copy(networkId="custom_${protocol.name}"))
                 store.save(p)
-            }.onSuccess { form.dismiss(); selected() }.onFailure { info("Enregistrement sécurisé impossible.") }
+            }.onSuccess { activeClock=null; form.dismiss(); selected() }.onFailure { info("Enregistrement sécurisé impossible.") }
         }
     }
 }

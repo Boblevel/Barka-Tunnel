@@ -124,6 +124,9 @@ class BarkaBackendClient(context: Context) {
 
     fun shareLink(): String = getObject("/v1/share-link", BarkaVpnService.connectedSocksPort()).getString("url")
 
+    fun publishCustom(payload: JSONObject) = post("/v1/custom/share",payload)
+    fun importCustom(lookup: String) = post("/v1/custom/import",JSONObject().put("lookup",lookup))
+
     fun announcements() = getObject("/v1/announcements", BarkaVpnService.connectedSocksPort()).getJSONArray("messages")
 
     fun seasonalTheme(): String = getObject("/v1/season", BarkaVpnService.connectedSocksPort()).getString("theme")
