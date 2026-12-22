@@ -21,23 +21,26 @@ def test_home_opt_in_and_withdrawal(env):
 def test_quota_frees_once_at_expiry(env, monkeypatch):
     db, services, rs, _, _, main, account = env
     rid = account["id"]
-    rs.adjust_reseller_quota(rid, limit=1)
+    initial = rs.adjust_reseller_quota(rid, limit=1)
     code = rs.generate_reseller_subscription(rid, "1w")
     assert services.redeem_activation_code("quota-155-device", code)[0]
     with db.transaction() as cx:
         end = cx.execute("SELECT applied_until FROM activation_codes WHERE created_by_reseller_id=?", (rid,)).fetchone()[0]
     monkeypatch.setattr(rs, "now_ts", lambda: end - 1)
     full = rs.reseller_quota(rid)
-    assert full["remaining"] == 0
+    assert (full["used"], full["remaining"]) == (1, 0)
+    assert full["revision"] == initial["revision"]
     with pytest.raises(PermissionError):
         rs.generate_reseller_subscription(rid, "1w")
     monkeypatch.setattr(rs, "now_ts", lambda: end)
     released = rs.reseller_quota(rid)
-    assert released["remaining"] == 1 and released["revision"] > full["revision"]
+    assert (released["used"], released["remaining"]) == (0, 1)
+    assert released["revision"] == full["revision"] + 1
     assert rs.reseller_quota(rid) == released
     rs.generate_reseller_subscription(rid, "1w")
     refilled = rs.reseller_quota(rid)
-    assert refilled["remaining"] == 0 and refilled["revision"] > released["revision"]
+    assert (refilled["used"], refilled["remaining"]) == (1, 0)
+    assert refilled["revision"] == released["revision"]
     assert rs.reseller_quota(rid) == refilled
 
 

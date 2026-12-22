@@ -875,13 +875,6 @@
     "new": "            state=str(remote.get('status','')).upper()\n            if body.expire_pending:\n                state = await services.expire_idle_checkout(row, state)"
   },
   {
-    "file": "resellers.py",
-    "old": [
-      "            cx.execute(\"UPDATE reseller_quota_periods SET used=used+1 WHERE id=?\", (period['id'],))"
-    ],
-    "new": "            cx.execute(\"UPDATE reseller_quota_periods SET used=used+1 WHERE id=?\", (period['id'],))\n            reseller_quotas.bump_revision(cx, period['id'])"
-  },
-  {
     "file": "main.py",
     "old": [
       "def reseller_remaining_quota(account: dict = Depends(require_reseller)):\n    return reseller_quota(int(account[\"id\"]))"
@@ -893,6 +886,6 @@
     "old": [
       "document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshQuota()});"
     ],
-    "new": "document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshQuota(true)});\nwindow.addEventListener('pageshow',e=>{if(e.persisted)void refreshQuota(true)});"
+    "new": "document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshQuota(true)});\ndocument.defaultView?.addEventListener('pageshow',e=>{if(e.persisted)void refreshQuota(true)});"
   }
 ]

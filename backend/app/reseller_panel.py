@@ -194,7 +194,7 @@ async function generateSubscription(){await generateCode('subscription',{plan_id
 async function generateTest(){await generateCode('test',{duration_hours:Number($('testHours').value)})}
 setInterval(refreshQuota,5000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshQuota(true)});
-window.addEventListener('pageshow',e=>{if(e.persisted)void refreshQuota(true)});
+document.defaultView?.addEventListener('pageshow',e=>{if(e.persisted)void refreshQuota(true)});
 const codeStateBusy=new Set();
 async function setCodeFrozen(code,frozen){
   if(codeStateBusy.has(code))return;
