@@ -1,0 +1,10 @@
+<resources>
+    <string name="slowdns_ip_host">IP/المضيف</string>
+    <string name="slowdns_backup_domain">النطاق الاحتياطي (اختياري)</string>
+    <string name="checkout_resume">قيد الانتظار · متابعة</string>
+    <string name="checkout_received">تم استلام الدفع</string>
+    <string name="notice_home_close">إغلاق</string>
+    <string name="checkout_wait">الدفع معلّق. يمكنك متابعته خلال 5 دقائق من بدئه.</string>
+    <string name="checkout_switch">تغيير العرض</string>
+    <string name="checkout_cancel_prompt">هل تريد إلغاء الدفع المعلّق لتغيير العرض؟ إذا دفعت بالفعل، انتظر التأكيد.</string>
+</resources>

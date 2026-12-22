@@ -50,9 +50,10 @@ internal class CustomProfileForm(private val context: Context, private val proto
             field("fingerprint",context.getString(R.string.bt_profile_fingerprint))
         } else {
             section(context.getString(R.string.bt_profile_ssh))
-            field("host",context.getString(R.string.bt_profile_ssh_host))
+            val slowDns = protocol == VpnProfileProtocol.SLOWDNS
+            field("host",context.getString(if (slowDns) R.string.slowdns_ip_host else R.string.bt_profile_ssh_host))
             field("port",context.getString(R.string.bt_profile_ssh_port))
-            field("ssh_domain",context.getString(R.string.bt_profile_backup))
+            field("ssh_domain",context.getString(if (slowDns) R.string.slowdns_backup_domain else R.string.bt_profile_backup))
             section(context.getString(R.string.bt_profile_account))
             field("username",context.getString(R.string.bt_profile_username))
             field("password",context.getString(R.string.bt_profile_password))

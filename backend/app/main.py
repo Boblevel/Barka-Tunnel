@@ -145,6 +145,8 @@ async def lifespan(_: FastAPI):
         cx.execute("""CREATE TABLE IF NOT EXISTS app_announcements(
             id INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT UNIQUE NOT NULL,
             title TEXT NOT NULL, message TEXT NOT NULL, created INTEGER NOT NULL)""")
+        if not any(r[1] == "show_home" for r in cx.execute("PRAGMA table_info(app_announcements)")):
+            cx.execute("ALTER TABLE app_announcements ADD COLUMN show_home INTEGER NOT NULL DEFAULT 0")
     # Avoid closing the last WAL connection between requests. Never hold a
     # transaction or a statement here. Requests keep their own connections.
     keeper = connect()
@@ -341,12 +343,15 @@ async def payment_status(body: PaymentStatusRequest):
         try:
             remote = await gateway.get_payment(payment) if gateway.is_alpha(payment) else await get_payment(str(provider_lookup))
             remote_status = str(remote.get("status", "")).upper()
+            if body.expire_pending or body.cancel_pending:
+                from .services import expire_idle_checkout
+                remote_status = await expire_idle_checkout(payment, remote_status, cancel=body.cancel_pending)
             if remote_status == "PAID":
                 mark_payment_paid(payment["reference"])
                 current_status = "paid"
             elif remote_status in {"CANCELLED", "EXPIRED"}:
                 mark_payment_failed(payment["reference"])
-                current_status = "failed"
+                current_status = get_payment_for_device(body.payment_reference, body.device_id)["status"]
         except SasPayError:
             # Le webhook reste la source principale. Une erreur de synchronisation
             # ne doit pas transformer un paiement en échec.
@@ -770,7 +775,8 @@ def reseller_codes_list(
 
 
 @app.get("/v1/reseller/quota")
-def reseller_remaining_quota(account: dict = Depends(require_reseller)):
+def reseller_remaining_quota(response: Response, account: dict = Depends(require_reseller)):
+    response.headers["Cache-Control"] = "no-store"
     return reseller_quota(int(account["id"]))
 
 
@@ -869,6 +875,7 @@ class AnnouncementRequest(AnnouncementModel):
     request_id: uuid.UUID
     title: str = AnnouncementField(min_length=1, max_length=80)
     message: str = AnnouncementField(min_length=1, max_length=500)
+    show_home: bool = False
 
 
 @app.post("/v1/admin/announcements", dependencies=[Depends(require_admin)])
@@ -881,12 +888,12 @@ def publish_announcement(body: AnnouncementRequest):
         now = cx.execute("SELECT CAST(strftime('%s','now') AS INTEGER)").fetchone()[0]
         old = cx.execute("SELECT * FROM app_announcements WHERE request_id=?", (key,)).fetchone()
         if old:
-            if (old["title"], old["message"]) != (title, message):
+            if (old["title"], old["message"], bool(old["show_home"])) != (title, message, body.show_home):
                 raise HTTPException(409, "Identifiant déjà utilisé")
             return {"id": old["id"]}
         cx.execute("DELETE FROM app_announcements WHERE created <= ?", (now - 604800,))
-        result = cx.execute("INSERT INTO app_announcements(request_id,title,message,created) VALUES(?,?,?,?)",
-                            (key, title, message, now))
+        result = cx.execute("INSERT INTO app_announcements(request_id,title,message,created,show_home) VALUES(?,?,?,?,?)",
+                            (key, title, message, now, int(body.show_home)))
         return {"id": result.lastrowid}
 
 
@@ -895,9 +902,10 @@ def read_announcements(response: Response):
     response.headers["Cache-Control"] = "no-store"
     cx = connect()
     try:
-        rows = cx.execute("SELECT id,title,message FROM app_announcements "
+        rows = cx.execute("SELECT id,title,message,show_home FROM app_announcements "
                           "WHERE created > strftime('%s','now') - 604800 ORDER BY id")
-        return {"messages": [dict(row) for row in rows]}
+        return {"messages": [{"id": row["id"], "title": row["title"], "message": row["message"],
+                              **({"show_home": True} if row["show_home"] else {})} for row in rows]}
     finally:
         cx.close()
 

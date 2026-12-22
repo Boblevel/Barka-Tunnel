@@ -29,6 +29,7 @@ class StartRequest(OwnerRequest):
 
 class StatusRequest(OwnerRequest):
     payment_reference: str = Field(min_length=8, max_length=100)
+    expire_pending: bool = False
 
 class RestoreRequest(OwnerRequest):
     username: str = Field(min_length=1, max_length=200)
@@ -212,6 +213,8 @@ async def status(body: StatusRequest,response: Response):
         try:
             remote=await gateway.get_payment(row) if gateway.is_alpha(row) else await saspay.get_payment(row['provider_payment_id'])
             state=str(remote.get('status','')).upper()
+            if body.expire_pending:
+                state = await services.expire_idle_checkout(row, state)
             if state=='PAID':services.mark_payment_paid(body.payment_reference)
             elif state in {'CANCELLED','EXPIRED'}:services.mark_payment_failed(body.payment_reference)
         except saspay.SasPayError:pass

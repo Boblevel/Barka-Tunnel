@@ -1,0 +1,10 @@
+<resources>
+    <string name="slowdns_ip_host">IP/Hôte</string>
+    <string name="slowdns_backup_domain">Domaine de secours (facultatif)</string>
+    <string name="checkout_resume">En cours · Reprendre</string>
+    <string name="checkout_received">Paiement reçu</string>
+    <string name="notice_home_close">Fermer</string>
+    <string name="checkout_wait">Paiement en attente. Reprenez-le dans les 5 minutes suivant sa création.</string>
+    <string name="checkout_switch">Changer d’offre</string>
+    <string name="checkout_cancel_prompt">Annuler le paiement en attente pour changer d’offre ? Si vous avez déjà payé, attendez la confirmation.</string>
+</resources>

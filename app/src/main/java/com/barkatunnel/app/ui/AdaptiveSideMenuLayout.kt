@@ -25,16 +25,18 @@ class AdaptiveSideMenuLayout @JvmOverloads constructor(
         val scroll = getChildAt(1) as ScrollView
         val items = scroll.getChildAt(0) as AdaptiveMenuContent
         items.columns = 1
-        // Keep the reference spacing on every phone; short screens scroll.
-        val compact = false
+        // Measure the usable window in dp, including split screen and font scaling.
+        val height = MeasureSpec.getSize(heightMeasureSpec)
+        val compact = height < dp(800) || resources.configuration.fontScale > 1.08f ||
+            MeasureSpec.getSize(widthMeasureSpec) < dp(300)
         val heading = header.getChildAt(1) as LinearLayout
         for (i in 0 until heading.childCount)
             (heading.getChildAt(i) as? TextView)?.includeFontPadding = true
         (heading.getChildAt(0) as TextView).textSize = if (compact) 16f else 19f
         (heading.getChildAt(1) as TextView).textSize = if (compact) 11f else 12f
         (heading.getChildAt(1).layoutParams as LayoutParams).topMargin = dp(if (compact) 3 else 5)
-        header.minimumHeight = dp(if (compact) 48 else 96)
-        header.setPadding(dp(12), dp(if (compact) 0 else 12), dp(12), dp(if (compact) 0 else 12))
+        header.minimumHeight = dp(if (compact) 64 else 96)
+        header.setPadding(dp(12), dp(if (compact) 4 else 12), dp(12), dp(if (compact) 4 else 12))
         items.setPadding(dp(12), dp(if (compact) 0 else 20), dp(12), dp(if (compact) 0 else 22))
         for (i in 0 until items.childCount) {
             val child = items.getChildAt(i)
@@ -42,16 +44,16 @@ class AdaptiveSideMenuLayout @JvmOverloads constructor(
             child.includeFontPadding = true
             val section = child.id == View.NO_ID
             val params = child.layoutParams as LayoutParams
-            params.height = if (section && !compact) dp(40) else LayoutParams.WRAP_CONTENT
+            params.height = LayoutParams.WRAP_CONTENT
             params.bottomMargin = dp(if (compact || section) 0 else 3)
-            child.minimumHeight = if (section) dp(if (compact) 14 else 0) else dp(if (compact) 48 else 56)
+            child.minimumHeight = if (section) dp(if (compact) 22 else 40) else dp(if (compact) 48 else 56)
             child.minHeight = child.minimumHeight
             child.setPadding(dp(if (section) 8 else 10),
                 dp(if (compact) 0 else if (section) 0 else 12),
                 dp(8), dp(if (compact) 0 else if (section) 7 else 12))
             if (section) child.textSize = if (compact) 10f else 11f
             else {
-                child.textSize = 16f
+                child.textSize = if (compact) 15f else 16f
                 child.compoundDrawablePadding = dp(if (compact) 12 else 18)
             }
         }
@@ -71,8 +73,8 @@ class AdaptiveSideMenuLayout @JvmOverloads constructor(
             if (rows.isNotEmpty() && spare > 0) {
                 // Fill the available height evenly instead of leaving an empty
                 // block below the last entry on medium-height phones.
-                val extraPerRow = spare / rows.size
-                rows.forEach { row -> row.minimumHeight = row.measuredHeight + extraPerRow }
+                val extraPerRow = minOf(dp(12), spare / rows.size)
+                rows.forEach { row -> row.minHeight = row.measuredHeight + extraPerRow }
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }
         }

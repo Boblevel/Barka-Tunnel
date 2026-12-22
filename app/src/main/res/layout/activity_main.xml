@@ -28,8 +28,9 @@
                 android:contentDescription="@string/barka_logo_description"
                 android:src="@drawable/ic_barka_logo" />
 
-            <androidx.appcompat.widget.AppCompatTextView
+            <com.barkatunnel.app.ui.BrandWordmark
                 android:id="@+id/homeBrandName"
+                android:textDirection="ltr"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="@dimen/home_brand_margin_start"

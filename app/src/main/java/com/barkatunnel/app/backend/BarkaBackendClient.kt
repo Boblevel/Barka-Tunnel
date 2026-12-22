@@ -161,13 +161,15 @@ class BarkaBackendClient(context: Context) {
         )
     }
 
-    fun checkPaymentStatus(paymentReference: String): BackendPaymentStatus {
+    fun checkPaymentStatus(paymentReference: String, cancelPending: Boolean = false): BackendPaymentStatus {
         val body = post(
             path = "/v1/payments/status",
             payload = JSONObject()
                 .put("device_id", deviceId)
                 .put("payment_reference", paymentReference)
-                .put("sync_provider", true),
+                .put("sync_provider", true)
+                .put("expire_pending", true)
+                .put("cancel_pending", cancelPending),
             socksPort = BarkaVpnService.connectedSocksPort()
         )
 

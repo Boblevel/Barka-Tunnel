@@ -37,6 +37,21 @@ internal object Announcements {
             NotificationManagerCompat.from(c).areNotificationsEnabled()
 
     private var lastSyncMs: Long? = null
+    private var latest: JSONArray? = null
+    private var latestAt = 0L
+
+    @Synchronized
+    private fun snapshot(fetch: () -> JSONArray): JSONArray {
+        val now = android.os.SystemClock.elapsedRealtime()
+        latest?.let { if (now - latestAt in 0L until 5000L) return it }
+        return fetch().also {
+            latest = it
+            latestAt = android.os.SystemClock.elapsedRealtime()
+        }
+    }
+
+    // The in-app panel does not require the system notification permission.
+    fun homeMessages(c: Context): JSONArray = snapshot { BarkaBackendClient(c).announcements() }
 
     // Serialize periodic and event-driven reads so an older response cannot undo a withdrawal.
     @Synchronized
@@ -44,7 +59,7 @@ internal object Announcements {
         if (!allowed(c)) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (lastSyncMs?.let { now - it in 0L until 5000L } == true) return
-        val messages = fetch()
+        val messages = snapshot(fetch)
         display(c,messages)
         if (allowed(c)) lastSyncMs = android.os.SystemClock.elapsedRealtime()
     }

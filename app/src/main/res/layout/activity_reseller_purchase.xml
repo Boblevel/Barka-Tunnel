@@ -37,7 +37,17 @@
 
             <include layout="@layout/payments_paused_notice" />
 
-            <com.google.android.material.button.MaterialButton android:id="@+id/resellerPay" android:layout_width="match_parent" android:layout_height="56dp" android:layout_marginTop="14dp" android:text="@string/subscription_pay" android:textSize="16sp" android:textStyle="bold" app:backgroundTint="?attr/barkaAccent" app:cornerRadius="12dp"/>
+            <com.google.android.material.button.MaterialButton android:id="@+id/resellerPay" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="56dp" android:maxLines="2" android:layout_marginTop="14dp" android:text="@string/subscription_pay" android:textSize="16sp" android:textStyle="bold" app:backgroundTint="?attr/barkaAccent" app:cornerRadius="12dp"/>
+
+            <Button
+                android:id="@+id/changePendingOffer"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/checkout_switch"
+                android:textColor="?attr/barkaAccent"
+                android:visibility="gone" />
 
             <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:gravity="center" android:text="@string/reseller_after_payment" android:textColor="@color/barka_text_secondary" android:textSize="12sp"/>
         </LinearLayout>

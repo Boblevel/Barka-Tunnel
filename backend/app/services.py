@@ -644,10 +644,22 @@ def mark_payment_paid(reference: str) -> str:
     return code
 
 
+async def expire_idle_checkout(payment, state: str, *, cancel=False) -> str:
+    """Only request expiry on a fresh PENDING status. A local timer cannot prove failure."""
+    if (state != "PENDING" or not payment["provider_payment_id"]
+            or (not cancel and now_ts() - payment["created_at"] < 300)):
+        return state
+    from . import payment_gateway as gateway
+    from .reseller_checkout import cancel_checkout
+    result = (await gateway.cancel_payment(payment) if gateway.is_alpha(payment)
+              else await cancel_checkout(payment["provider_payment_id"]))
+    return str(result.get("status", "")).upper()
+
+
 def mark_payment_failed(reference: str) -> None:
     with transaction() as cx:
         cx.execute(
-            "UPDATE payments SET status='failed', updated_at=? WHERE reference=? AND (plan_id NOT LIKE 'reseller_%' OR status!='paid') AND (payment_provider!='alphapay' OR status!='paid')",
+            "UPDATE payments SET status='failed', updated_at=? WHERE reference=? AND status!='paid'",
             (now_ts(), reference),
         )
 

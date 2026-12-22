@@ -1,0 +1,10 @@
+<resources>
+    <string name="slowdns_ip_host">IP/Host</string>
+    <string name="slowdns_backup_domain">Dominio de respaldo (opcional)</string>
+    <string name="checkout_resume">En curso · Retomar</string>
+    <string name="checkout_received">Pago recibido</string>
+    <string name="notice_home_close">Cerrar</string>
+    <string name="checkout_wait">Pago pendiente. Retómalo antes de que pasen 5 minutos desde el inicio.</string>
+    <string name="checkout_switch">Cambiar de plan</string>
+    <string name="checkout_cancel_prompt">¿Cancelar el pago pendiente para cambiar de plan? Si ya pagaste, espera la confirmación.</string>
+</resources>

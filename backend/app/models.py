@@ -60,6 +60,8 @@ class PaymentStartResponse(BaseModel):
 class PaymentStatusRequest(DeviceRequest):
     payment_reference: str = Field(min_length=8, max_length=100)
     sync_provider: bool = True
+    expire_pending: bool = False
+    cancel_pending: bool = False
 
 
 class PaymentStatusResponse(BaseModel):

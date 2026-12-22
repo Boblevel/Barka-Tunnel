@@ -581,6 +581,7 @@ class MainActivity : AppCompatActivity() {
 
                 override fun onPageSelected(position: Int) {
                     updateBottomNavigation(position)
+                    if (position == PAGE_HOME && homePageResumed) homeNotices.refresh()
                     if (position == PAGE_JOURNAL) {
                         journalUiBinder.refresh()
                     }
@@ -664,9 +665,20 @@ class MainActivity : AppCompatActivity() {
 
     private var entryUpdateGeneration = 0L
     private var homePageResumed = false
+    private val homeNotices by lazy {
+        com.barkatunnel.app.update.HomeAnnouncements(this) {
+            homePageResumed && ::homeJournalPager.isInitialized && homeJournalPager.currentItem == PAGE_HOME
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && homePageResumed) homeNotices.refresh()
+    }
 
     private val foregroundUpdatePoll = object : Runnable {
         override fun run() {
+            homeNotices.refresh()
             if (homePageResumed && isInitialRemoteSyncComplete()) refreshVpnServices(force = true)
             if (::updateCoordinator.isInitialized) {
                 val generation = entryUpdateGeneration
@@ -687,6 +699,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         mainHandler.removeCallbacks(retryAccess)
         homePageResumed = false
+        homeNotices.pause()
         if (::timerController.isInitialized) timerController.stop()
         vpnStateReconciliationActive = false
         mainHandler.removeCallbacks(networkIpRefreshRunnable)
@@ -1563,7 +1576,8 @@ class MainActivity : AppCompatActivity() {
         val width = window.decorView.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
         // Same drawer proportion as the reference, independent of brand text/font.
         val density = resources.displayMetrics.density
-        return (width * 0.71f).toInt().coerceAtMost((420 * density).toInt())
+        return (width * 0.71f).toInt().coerceAtLeast((284 * density).toInt())
+            .coerceAtMost(minOf(width, (420 * density).toInt()))
     }
 
     private var sideMenuDialog: Dialog? = null

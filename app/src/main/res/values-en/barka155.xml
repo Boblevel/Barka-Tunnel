@@ -1,0 +1,10 @@
+<resources>
+    <string name="slowdns_ip_host">IP/Host</string>
+    <string name="slowdns_backup_domain">Backup domain (optional)</string>
+    <string name="checkout_resume">Pending · Resume</string>
+    <string name="checkout_received">Payment received</string>
+    <string name="notice_home_close">Close</string>
+    <string name="checkout_wait">Payment pending. Resume within 5 minutes of starting it.</string>
+    <string name="checkout_switch">Change plan</string>
+    <string name="checkout_cancel_prompt">Cancel the pending payment to change plans? If you have already paid, wait for confirmation.</string>
+</resources>

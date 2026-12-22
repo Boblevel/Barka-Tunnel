@@ -498,6 +498,7 @@ def _issue_reseller_code(reseller_id: int, plan_id: str, duration_seconds: int, 
             if period is None or period['remaining'] == 0:
                 raise PermissionError("Quota atteint. Les codes de test restent disponibles.")
             cx.execute("UPDATE reseller_quota_periods SET used=used+1 WHERE id=?", (period['id'],))
+            reseller_quotas.bump_revision(cx, period['id'])
         if request_id:
             cx.execute("INSERT INTO reseller_generation_requests VALUES(?,?,?,?)", (reseller_id, request_id, plan_id, source_ref))
         cx.execute(

@@ -193,7 +193,8 @@ async function generateCode(kind,payload){if(generationBusy)return;generationBus
 async function generateSubscription(){await generateCode('subscription',{plan_id:$('plan').value})}
 async function generateTest(){await generateCode('test',{duration_hours:Number($('testHours').value)})}
 setInterval(refreshQuota,5000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshQuota()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshQuota(true)});
+window.addEventListener('pageshow',e=>{if(e.persisted)void refreshQuota(true)});
 const codeStateBusy=new Set();
 async function setCodeFrozen(code,frozen){
   if(codeStateBusy.has(code))return;
