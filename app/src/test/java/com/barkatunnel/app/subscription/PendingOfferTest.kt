@@ -19,13 +19,31 @@ import org.robolectric.annotation.Implements
 
 @Implements(value=BarkaBackendClient::class, isInAndroidSdk=false)
 class PendingOfferBackend {
-    @Implementation fun checkPaymentStatus(reference: String) = BackendPaymentStatus("pending", null, "En attente")
+    companion object {
+        val checks = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Boolean>>())
+    }
+    @Implementation fun checkPaymentStatus(reference: String, cancelPending: Boolean): BackendPaymentStatus {
+        checks.add(reference to cancelPending)
+        return BackendPaymentStatus("pending", null, "En attente")
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28], application=Application::class, shadows=[PendingOfferBackend::class])
 class PendingOfferTest {
+    private fun waitForStatus(activity: SubscriptionActivity) {
+        val field=SubscriptionActivity::class.java.getDeclaredField("checkingPayment").apply {isAccessible=true}
+        val end=System.nanoTime()+5_000_000_000L
+        while(field.getBoolean(activity) && System.nanoTime()<end) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(10)
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(field.getBoolean(activity))
+    }
+
     @Test fun reopeningPurchaseRestoresItsOfferAndCannotReplaceItsReference() {
+        PendingOfferBackend.checks.clear()
         val context=RuntimeEnvironment.getApplication()
         PendingPaymentStore.save(context,"BARKA-pending-offer","1m","https://example.org/checkout")
         val controller=Robolectric.buildActivity(SubscriptionActivity::class.java).setup()
@@ -34,16 +52,20 @@ class PendingOfferTest {
             val plans=activity.findViewById<RadioGroup>(R.id.plansGroup)
             assertEquals(R.id.plan1m,plans.checkedRadioButtonId)
             for(index in 0 until plans.childCount) assertFalse(plans.getChildAt(index).isEnabled)
-            activity.findViewById<android.view.View>(R.id.payButton).performClick()
-            assertEquals("https://example.org/checkout",shadowOf(activity).nextStartedActivity.data.toString())
+            waitForStatus(activity)
+            val check="BARKA-pending-offer" to false
+            assertEquals(listOf(check),PendingOfferBackend.checks.toList())
+            assertNull(shadowOf(activity).nextStartedActivity)
+            val pay=activity.findViewById<android.widget.TextView>(R.id.payButton)
+            assertTrue(pay.isEnabled)
+            assertEquals(activity.getString(R.string.checkout_resume),pay.text.toString())
+            pay.performClick()
+            waitForStatus(activity)
+            assertEquals(listOf(check,check),PendingOfferBackend.checks.toList())
+            assertEquals("https://example.org/checkout",shadowOf(activity).nextStartedActivity?.data?.toString())
             assertEquals("BARKA-pending-offer",PendingPaymentStore.reference(activity))
-            val field=SubscriptionActivity::class.java.getDeclaredField("checkingPayment").apply {isAccessible=true}
-            val end=System.nanoTime()+5_000_000_000L
-            while(field.getBoolean(activity) && System.nanoTime()<end) {
-                shadowOf(Looper.getMainLooper()).idle();Thread.sleep(10)
-            }
-            shadowOf(Looper.getMainLooper()).idle()
-            assertFalse(field.getBoolean(activity))
+            assertEquals("1m",PendingPaymentStore.planId(activity))
+            assertNull(shadowOf(activity).nextStartedActivity)
         } finally {controller.pause().stop().destroy()}
     }
 }

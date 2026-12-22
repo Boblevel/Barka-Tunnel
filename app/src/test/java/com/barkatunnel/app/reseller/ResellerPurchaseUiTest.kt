@@ -62,7 +62,7 @@ class ResellerPurchaseUiTest {
             assertNotNull(activity.findViewById<View>(R.id.resellerMonth).background)
             val render=ResellerPurchaseActivity::class.java.getDeclaredMethod("render",JSONObject::class.java).apply { isAccessible=true }
             render.invoke(activity,JSONObject().put("status","pending").put("message","Paiement en attente de confirmation."))
-            assertEquals("Waiting for payment confirmation.",activity.findViewById<TextView>(R.id.resellerStatus).text.toString())
+            assertEquals("Payment pending. Resume within 5 minutes of starting it.",activity.findViewById<TextView>(R.id.resellerStatus).text.toString())
             val root=activity.findViewById<View>(android.R.id.content)
             root.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(800,View.MeasureSpec.EXACTLY))
             root.layout(0,0,360,800)
