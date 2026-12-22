@@ -23,6 +23,8 @@ import java.util.Collections
 
 @Implements(value=BarkaBackendClient::class, isInAndroidSdk=false)
 class CheckoutBackendShadow {
+    @Implementation fun getPricing(): JSONObject = throw java.io.IOException("Offline test catalog")
+
     companion object {
         val calls = Collections.synchronizedList(mutableListOf<String>())
         var result = "failed"

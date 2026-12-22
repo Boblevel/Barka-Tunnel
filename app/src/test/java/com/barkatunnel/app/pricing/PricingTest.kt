@@ -27,7 +27,15 @@ import org.robolectric.annotation.*
 
 @Implements(value=BarkaBackendClient::class, isInAndroidSdk=false)
 class PricingBackendShadow {
-    @Implementation fun checkPaymentStatus(reference: String) = BackendPaymentStatus("pending",null,"")
+    companion object {
+        val checks = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Boolean>>())
+    }
+    // The catalog for each case is supplied by the test, never by the live API.
+    @Implementation fun getPricing(): JSONObject = throw java.io.IOException("Offline test catalog")
+    @Implementation fun checkPaymentStatus(reference: String, cancelPending: Boolean): BackendPaymentStatus {
+        checks.add(reference to cancelPending)
+        return BackendPaymentStatus("pending", null, "En attente")
+    }
     @Implementation fun resellerPurchase(action: String, payload: JSONObject): JSONObject =
         if(action=="account") JSONObject() else JSONObject().put("status","pending")
 }
@@ -35,6 +43,12 @@ class PricingBackendShadow {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28], application=Application::class, qualifiers="fr", shadows=[PricingBackendShadow::class])
 class PricingTest {
+    @org.junit.Before fun resetChecks() { PricingBackendShadow.checks.clear() }
+
+    private fun assertPendingCheck(reference: String) {
+        assertEquals(listOf(reference to false), PricingBackendShadow.checks.toList())
+    }
+
     private val context get() = RuntimeEnvironment.getApplication()
     private fun catalog(revision: Int, day: Int=450, reseller: Int=6500) = JSONObject()
         .put("revision",revision).put("currency","XOF")
@@ -71,6 +85,7 @@ class PricingTest {
         val c=Robolectric.buildActivity(SubscriptionActivity::class.java).setup()
         try {
             settle(c.get(),"checkingPayment")
+            assertPendingCheck("BT-existing")
             assertTrue(c.get().findViewById<View>(R.id.payButton).isEnabled)
             assertEquals(View.VISIBLE, c.get().findViewById<View>(R.id.payButton).visibility)
             assertEquals(View.GONE, c.get().findViewById<View>(R.id.paymentsPausedNotice).visibility)
@@ -114,6 +129,7 @@ class PricingTest {
         val c=Robolectric.buildActivity(SubscriptionActivity::class.java).setup();val a=c.get()
         try {
             settle(a,"checkingPayment")
+            assertPendingCheck("BT-three-months")
             assertEquals(R.id.plan3m,a.findViewById<android.widget.RadioGroup>(R.id.plansGroup).checkedRadioButtonId)
             assertFalse(a.findViewById<View>(R.id.plan3m).isEnabled)
             assertTrue(a.findViewById<TextView>(R.id.plan3m).text.toString().contains("3 MOIS"))
@@ -149,6 +165,7 @@ class PricingTest {
         val c=Robolectric.buildActivity(SubscriptionActivity::class.java).setup();val a=c.get()
         try {
             settle(a,"checkingPayment")
+            assertPendingCheck("BT-pending-price")
             assertTrue(a.findViewById<TextView>(R.id.plan24h).text.contains("300"))
             PricingStore.save(context,catalog(2,900));shadowOf(Looper.getMainLooper()).idle()
             assertTrue(a.findViewById<TextView>(R.id.plan24h).text.contains("300"))

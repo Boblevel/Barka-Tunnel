@@ -19,6 +19,8 @@ import org.robolectric.annotation.Implements
 
 @Implements(value=BarkaBackendClient::class, isInAndroidSdk=false)
 class PendingOfferBackend {
+    @Implementation fun getPricing(): org.json.JSONObject = throw java.io.IOException("Offline test catalog")
+
     companion object {
         val checks = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Boolean>>())
     }
