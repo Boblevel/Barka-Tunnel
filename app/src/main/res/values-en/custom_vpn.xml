@@ -83,7 +83,10 @@
     <string name="bt_profile_sni">TLS server name (SNI)</string>
     <string name="bt_profile_fingerprint">TLS fingerprint (optional)</string>
     <string name="bt_profile_ssh">SSH server</string>
-    <string name="bt_profile_ssh_host">Host or host:port</string>
+    <string name="bt_profile_ssh_host">IP/Domain</string>
+    <string name="bt_profile_reset">Reset</string>
+    <string name="bt_profile_reset_confirm">Delete the %1$s configuration on this device? Other protocols will be kept.</string>
+    <string name="bt_profile_reset_done">Configuration deleted.</string>
     <string name="bt_profile_ssh_port">SSH port</string>
     <string name="bt_profile_backup">Backup host (optional)</string>
     <string name="bt_profile_account">SSH account</string>

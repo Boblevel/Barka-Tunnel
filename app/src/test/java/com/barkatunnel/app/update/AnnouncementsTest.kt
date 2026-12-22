@@ -15,6 +15,28 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[23,28,35], application=Application::class)
 class AnnouncementsTest {
+    @Test fun homePostAndRepublicationNeverNotify() {
+        val c = RuntimeEnvironment.getApplication()
+        if (Build.VERSION.SDK_INT >= 33)
+            shadowOf(c).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS)
+        val manager = requireNotNull(c.getSystemService(NotificationManager::class.java))
+        val feed = JSONArray("""[
+            {"id":6,"title":"Affiche","message":"","show_home":true,"has_poster":true},
+            {"id":4,"title":"Info","message":"Accueil","show_home":true},
+            {"id":3,"title":"Info","message":"Notification"}
+        ]""")
+        assertEquals(4L, nextHomeNotice(feed, 0L)?.getLong("id"))
+        assertEquals(6L, nextHomeNotice(feed, 4L)?.getLong("id"))
+        assertNull(nextHomeNotice(feed, 6L))
+        val repost = JSONArray().put(feed.getJSONObject(0).put("id", 7L))
+        assertEquals(7L, nextHomeNotice(repost, 6L)?.getLong("id"))
+        assertNull(nextHomeNotice(repost, 7L))
+        Announcements.display(c, feed)
+        assertEquals("announcement-3", manager.activeNotifications.single().tag)
+        Announcements.display(c, repost)
+        assertTrue(manager.activeNotifications.isEmpty())
+    }
+
     @Test fun delayedPermissionAndRepeatedSync() {
         val c = RuntimeEnvironment.getApplication()
         val manager = requireNotNull(c.getSystemService(NotificationManager::class.java))

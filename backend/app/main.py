@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
+import struct
+import zlib
 import json
 import os
 import uuid
@@ -147,6 +150,12 @@ async def lifespan(_: FastAPI):
             title TEXT NOT NULL, message TEXT NOT NULL, created INTEGER NOT NULL)""")
         if not any(r[1] == "show_home" for r in cx.execute("PRAGMA table_info(app_announcements)")):
             cx.execute("ALTER TABLE app_announcements ADD COLUMN show_home INTEGER NOT NULL DEFAULT 0")
+        columns = {r[1] for r in cx.execute("PRAGMA table_info(app_announcements)")}
+        if "poster" not in columns:
+            cx.execute("ALTER TABLE app_announcements ADD COLUMN poster BLOB")
+        if "poster_sha" not in columns:
+            cx.execute("ALTER TABLE app_announcements ADD COLUMN poster_sha TEXT")
+        cx.execute("DELETE FROM app_announcements WHERE abs(created) <= strftime('%s','now') - 604800")
     # Avoid closing the last WAL connection between requests. Never hold a
     # transaction or a statement here. Requests keep their own connections.
     keeper = connect()
@@ -874,38 +883,126 @@ from pydantic import BaseModel as AnnouncementModel, Field as AnnouncementField
 class AnnouncementRequest(AnnouncementModel):
     request_id: uuid.UUID
     title: str = AnnouncementField(min_length=1, max_length=80)
-    message: str = AnnouncementField(min_length=1, max_length=500)
+    message: str = AnnouncementField(default="", max_length=500)
     show_home: bool = False
+    poster: str | None = AnnouncementField(default=None, min_length=1, max_length=800000)
+
+
+def _poster_bytes(encoded: str) -> bytes:
+    """Accept only bounded, non-interlaced canvas PNGs. Discard metadata."""
+    error = HTTPException(422, "Affiche PNG invalide ou trop grande")
+    try:
+        data = base64.b64decode(encoded, validate=True)
+        if data[:8] != b"\x89PNG\r\n\x1a\n":
+            raise error
+        result = bytearray(data[:8])
+        offset, row, height = 8, 0, 0
+        compressed = bytearray()
+        for _ in range(256):
+            size, kind = struct.unpack_from(">I4s", data, offset)
+            end = offset + size + 12
+            chunk = data[offset+8:end-4]
+            if end > len(data) or zlib.crc32(kind + chunk) != struct.unpack_from(">I", data, end-4)[0]:
+                raise error
+            if offset == 8:
+                if kind != b"IHDR":
+                    raise error
+                width, height, depth, color, comp, filt, interlace = struct.unpack(">IIBBBBB", chunk)
+                if not (0 < width <= 1600 and 0 < height <= 1600 and depth == 8
+                        and color in (2, 6) and comp == filt == interlace == 0):
+                    raise error
+                row = 1 + width * (4 if color == 6 else 3)
+            elif kind == b"IDAT":
+                compressed.extend(chunk)
+            elif kind == b"IEND":
+                if size or end != len(data) or not compressed:
+                    raise error
+                decoder = zlib.decompressobj()
+                pixels = decoder.decompress(compressed, row * height + 1)
+                if not decoder.eof or decoder.unused_data or len(pixels) != row * height or max(pixels[::row]) > 4:
+                    raise error
+                result.extend(data[offset:end])
+                return bytes(result)
+            elif not (kind[0] & 32) or kind in (b"acTL", b"fcTL", b"fdAT"):
+                raise error
+            if kind in (b"IHDR", b"IDAT"):
+                result.extend(data[offset:end])
+            offset = end
+    except (ValueError, struct.error, zlib.error):
+        raise error from None
+    raise error
 
 
 @app.post("/v1/admin/announcements", dependencies=[Depends(require_admin)])
 def publish_announcement(body: AnnouncementRequest):
     title, message = body.title.strip(), body.message.strip()
-    if not title or not message:
-        raise HTTPException(422, "Titre et message obligatoires")
+    if not title or not (message or body.poster):
+        raise HTTPException(422, "Titre et message ou affiche obligatoires")
+    poster = _poster_bytes(body.poster) if body.poster else None
+    digest = hashlib.sha256(poster).hexdigest() if poster else None
+    home = body.show_home or poster is not None
     key = str(body.request_id)
     with transaction() as cx:
         now = cx.execute("SELECT CAST(strftime('%s','now') AS INTEGER)").fetchone()[0]
         old = cx.execute("SELECT * FROM app_announcements WHERE request_id=?", (key,)).fetchone()
         if old:
-            if (old["title"], old["message"], bool(old["show_home"])) != (title, message, body.show_home):
+            if (old["title"], old["message"], bool(old["show_home"]), old["poster_sha"]) != (title, message, home, digest):
                 raise HTTPException(409, "Identifiant déjà utilisé")
             return {"id": old["id"]}
-        cx.execute("DELETE FROM app_announcements WHERE created <= ?", (now - 604800,))
-        result = cx.execute("INSERT INTO app_announcements(request_id,title,message,created,show_home) VALUES(?,?,?,?,?)",
-                            (key, title, message, now, int(body.show_home)))
+        cx.execute("DELETE FROM app_announcements WHERE abs(created) <= ?", (now - 604800,))
+        result = cx.execute("""INSERT INTO app_announcements
+            (request_id,title,message,created,show_home,poster,poster_sha) VALUES(?,?,?,?,?,?,?)""",
+            (key, title, message, now, int(home), poster, digest))
         return {"id": result.lastrowid}
 
 
+@app.post("/v1/admin/announcements/{notice_id}/republish", dependencies=[Depends(require_admin)])
+def republish_announcement(notice_id: int):
+    if not 0 < notice_id < 2**63:
+        raise HTTPException(422, "Annonce invalide")
+    with transaction() as cx:
+        # A new monotonically increasing id resets both client cursors. Consume
+        # the previous publication atomically so concurrent clicks cannot fork it.
+        now = cx.execute("SELECT CAST(strftime('%s','now') AS INTEGER)").fetchone()[0]
+        result = cx.execute("""INSERT INTO app_announcements
+            (request_id,title,message,created,show_home,poster,poster_sha)
+            SELECT ?,title,message,?,show_home,poster,poster_sha FROM app_announcements
+            WHERE id=? AND created > ?""", (str(uuid.uuid4()), now, notice_id, now-604800))
+        if not result.rowcount:
+            raise HTTPException(404, "Annonce retirée, expirée ou déjà republiée")
+        cx.execute("UPDATE app_announcements SET created=?, poster=NULL WHERE id=?", (-now, notice_id))
+        return {"id": result.lastrowid}
+
+
+@app.get("/v1/announcements/{notice_id}/poster")
+def read_poster(notice_id: int, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    if not 0 < notice_id < 2**63:
+        raise HTTPException(404, "Affiche indisponible")
+    cx = connect()
+    try:
+        row = cx.execute("""SELECT poster FROM app_announcements
+            WHERE id=? AND created > strftime('%s','now') - 604800 AND poster IS NOT NULL""",
+            (notice_id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Affiche indisponible")
+        return {"poster": base64.b64encode(row[0]).decode("ascii")}
+    finally:
+        cx.close()
+
+
 @app.get("/v1/announcements")
-def read_announcements(response: Response):
+def read_announcements(response: Response, include_home: bool = False):
     response.headers["Cache-Control"] = "no-store"
     cx = connect()
     try:
-        rows = cx.execute("SELECT id,title,message,show_home FROM app_announcements "
-                          "WHERE created > strftime('%s','now') - 604800 ORDER BY id")
+        # Legacy APKs notify for every returned row. Only updated clients opt in.
+        rows = cx.execute("""SELECT id,title,message,show_home,poster IS NOT NULL AS has_poster
+            FROM app_announcements WHERE created > strftime('%s','now') - 604800
+            AND (? OR show_home=0) ORDER BY id""", (int(include_home),))
         return {"messages": [{"id": row["id"], "title": row["title"], "message": row["message"],
-                              **({"show_home": True} if row["show_home"] else {})} for row in rows]}
+                              **({"show_home": True} if row["show_home"] else {}),
+                              **({"has_poster": True} if row["has_poster"] else {})} for row in rows]}
     finally:
         cx.close()
 

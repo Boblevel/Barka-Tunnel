@@ -127,7 +127,10 @@ class BarkaBackendClient(context: Context) {
     fun publishCustom(payload: JSONObject) = post("/v1/custom/share",payload)
     fun importCustom(lookup: String) = post("/v1/custom/import",JSONObject().put("lookup",lookup))
 
-    fun announcements() = getObject("/v1/announcements", BarkaVpnService.connectedSocksPort()).getJSONArray("messages")
+    fun announcements() = getObject("/v1/announcements?include_home=true", BarkaVpnService.connectedSocksPort()).getJSONArray("messages")
+
+    fun announcementPoster(id: Long): String =
+        getObject("/v1/announcements/$id/poster", BarkaVpnService.connectedSocksPort()).getString("poster")
 
     fun seasonalTheme(): String = getObject("/v1/season", BarkaVpnService.connectedSocksPort()).getString("theme")
 

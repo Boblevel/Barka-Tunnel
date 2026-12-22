@@ -224,8 +224,21 @@ internal class CustomProfiles(private val activity: MainActivity, private val se
         }
         val form = dialog().setTitle(CustomConfig.labels.getValue(protocol))
             .setView(editor.content).setNegativeButton(activity.getString(R.string.bt_profile_cancel),null)
+            .setNeutralButton(R.string.bt_profile_reset, null)
             .setPositiveButton(activity.getString(R.string.bt_profile_save),null).create()
         form.show()
+        form.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+            dialog().setTitle(R.string.bt_profile_reset)
+                .setMessage(activity.getString(R.string.bt_profile_reset_confirm, CustomConfig.labels.getValue(protocol)))
+                .setNegativeButton(R.string.bt_profile_cancel, null)
+                .setPositiveButton(R.string.bt_profile_reset) { _, _ ->
+                    runCatching { store.resetCustom(protocol) }.onSuccess {
+                        activeClock = null
+                        form.dismiss()
+                        info(activity.getString(R.string.bt_profile_reset_done))
+                    }.onFailure { info(activity.getString(R.string.bt_profile_save_error)) }
+                }.show()
+        }
         form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val p = editor.validated() ?: return@setOnClickListener
             runCatching {

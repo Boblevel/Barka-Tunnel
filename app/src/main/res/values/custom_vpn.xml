@@ -83,7 +83,10 @@
     <string name="bt_profile_sni">Nom du serveur TLS (SNI)</string>
     <string name="bt_profile_fingerprint">Empreinte TLS (facultatif)</string>
     <string name="bt_profile_ssh">Serveur SSH</string>
-    <string name="bt_profile_ssh_host">Hôte ou hôte:port</string>
+    <string name="bt_profile_ssh_host">IP/Domaine</string>
+    <string name="bt_profile_reset">Réinitialiser</string>
+    <string name="bt_profile_reset_confirm">Supprimer la configuration de %1$s sur cet appareil ? Les autres protocoles seront conservés.</string>
+    <string name="bt_profile_reset_done">Configuration supprimée.</string>
     <string name="bt_profile_ssh_port">Port SSH</string>
     <string name="bt_profile_backup">Hôte de secours (facultatif)</string>
     <string name="bt_profile_account">Compte SSH</string>

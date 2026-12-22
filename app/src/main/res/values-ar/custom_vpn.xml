@@ -83,7 +83,10 @@
     <string name="bt_profile_sni">اسم خادم TLS ‏(SNI)</string>
     <string name="bt_profile_fingerprint">بصمة TLS (اختيارية)</string>
     <string name="bt_profile_ssh">خادم SSH</string>
-    <string name="bt_profile_ssh_host">المضيف أو المضيف:المنفذ</string>
+    <string name="bt_profile_ssh_host">IP/النطاق</string>
+    <string name="bt_profile_reset">إعادة ضبط</string>
+    <string name="bt_profile_reset_confirm">هل تريد حذف إعدادات %1$s على هذا الجهاز؟ سيتم الاحتفاظ بإعدادات البروتوكولات الأخرى.</string>
+    <string name="bt_profile_reset_done">تم حذف الإعدادات.</string>
     <string name="bt_profile_ssh_port">منفذ SSH</string>
     <string name="bt_profile_backup">مضيف احتياطي (اختياري)</string>
     <string name="bt_profile_account">حساب SSH</string>

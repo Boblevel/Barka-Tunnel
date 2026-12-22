@@ -70,6 +70,16 @@ class VpnProfileSecureStore(context: Context) {
         }
     }
 
+    @Synchronized
+    internal fun resetCustom(protocol: VpnProfileProtocol) {
+        require(protocol in CustomConfig.labels)
+        val changes = preferences.edit().remove(profileKey("custom_${protocol.name}"))
+        if (load(CustomConfig.ID)?.protocol == protocol) {
+            changes.remove(profileKey(CustomConfig.ID))
+        }
+        changes.apply()
+    }
+
     fun lastSuccessfulSyncAt(): Long =
         preferences.getLong(KEY_LAST_SUCCESSFUL_SYNC, 0L)
 

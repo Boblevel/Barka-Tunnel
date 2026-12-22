@@ -69,6 +69,7 @@ internal object Announcements {
         if (!allowed(c)) return
         val manager = c.getSystemService(NotificationManager::class.java) ?: return
         val ordered = (0 until messages.length()).map { messages.getJSONObject(it) }
+            .filterNot { it.optBoolean("show_home") || it.optBoolean("has_poster") }
             .sortedBy { it.getLong("id") }
         val live = ordered.map { "announcement-${it.getLong("id")}" }.toSet()
         manager.activeNotifications.filter {
@@ -93,7 +94,7 @@ internal object Announcements {
                 .setContentTitle(item.getString("title")).setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true)
-                .setSilent(i < messages.length() - 1).build()
+                .setSilent(i < ordered.lastIndex).build()
             manager.notify("announcement-$id", 6310, notification)
             if (!prefs.edit().putLong("last", id).commit()) break
         }

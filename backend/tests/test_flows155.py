@@ -12,7 +12,8 @@ def test_home_opt_in_and_withdrawal(env):
         sent = client.post(path, json=item).json()
         assert client.post(path, json=item).json() == sent
         assert client.post(path, json=dict(item, show_home=False)).status_code == 409
-        assert client.get("/v1/announcements").json()["messages"] == [
+        assert client.get("/v1/announcements").json()["messages"] == []
+        assert client.get("/v1/announcements?include_home=true").json()["messages"] == [
             dict(sent, title="Infos", message="Nouveau", show_home=True)]
         assert client.delete(path + "/" + str(sent["id"])).json()["withdrawn"]
         assert client.get("/v1/announcements").json()["messages"] == []

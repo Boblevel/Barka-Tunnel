@@ -54,7 +54,14 @@ label{display:block;font-size:12px;font-weight:750;margin:10px 0 6px;color:#3440
 <p>Chaque annonce est proposée pendant 7 jours et affichée une fois par installation. Le retrait prend effet à la prochaine synchronisation des appareils compatibles. Ne partagez aucune donnée privée.</p>
 <label for="noticeTitle">Titre</label><input id="noticeTitle" maxlength="80" placeholder="Barka Tunnel">
 <label for="noticeBody">Message</label><textarea id="noticeBody" rows="4" maxlength="500" style="width:100%;box-sizing:border-box;resize:vertical" placeholder="Votre message aux utilisateurs"></textarea>
-<label class="switch"><input type="checkbox" id="noticeHome"> Afficher aussi une fois sur l’accueil de l’application</label>
+<label class="switch"><input type="checkbox" id="noticeHome" onchange="noticeMode()"> Afficher le message sur l’accueil</label>
+<label class="switch"><input type="checkbox" id="noticePhoto" onchange="noticeMode()"> Ajouter une affiche sur l’accueil</label>
+<div id="noticeMedia" hidden>
+<label for="noticeFile">Photo ou affiche · JPG, PNG ou WebP · 10 Mo maximum</label>
+<input id="noticeFile" type="file" accept="image/jpeg,image/png,image/webp" onchange="preparePoster()">
+<img hidden id="noticePreview" alt="Aperçu de l’affiche" style="max-width:100%;max-height:280px;margin-top:8px">
+</div>
+<p class="small" id="noticeMode" aria-live="polite">Aucune case cochée. Notification Android uniquement.</p>
 <button type="button" id="noticeSend" onclick="publishNotice()">ENVOYER À TOUS</button>
 <div id="noticeStatus" role="status" aria-live="polite"></div>
 <h3>Annonces en cours</h3><div id="noticeList" aria-live="polite"></div></section>
@@ -750,48 +757,109 @@ let noticeRead=0;
 async function loadNotices(){
  const seq=++noticeRead,list=$('noticeList');
  try{
-  const data=await api('/v1/announcements');
+  const data=await api('/v1/announcements?include_home=true');
   if(seq!==noticeRead)return;
   list.replaceChildren();
   if(!data.messages.length)list.textContent='Aucune annonce en cours.';
   for(const item of data.messages.slice().reverse()){
    const card=document.createElement('article'),title=document.createElement('strong'),body=document.createElement('p'),button=document.createElement('button');
-   title.textContent=item.title+(item.show_home?' • Accueil':'');body.textContent=item.message;
-   button.type='button';button.className='danger';button.textContent='RETIRER';
-   button.onclick=async()=>{
-    if(!confirm('Retirer cette annonce des appareils à leur prochaine synchronisation ?'))return;
-    button.disabled=true;
+   title.textContent=item.title+(item.show_home?' • Accueil':' • Notification')+(item.has_poster?' • Affiche':'');
+   body.textContent=item.message;
+   card.append(title,body);
+   if(item.has_poster){
+    const preview=document.createElement('img');
+    preview.alt='Affiche de l’annonce';
+    preview.style.cssText='display:block;max-width:100%;max-height:210px;margin:8px auto';
+    card.append(preview);
+    api('/v1/announcements/'+item.id+'/poster').then(data=>{
+     if(seq===noticeRead)preview.src='data:image/png;base64,'+data.poster;
+    }).catch(()=>{preview.alt='Aperçu indisponible'});
+   }
+   const again=document.createElement('button');
+   again.type=button.type='button';again.textContent='REPUBLIER';
+   button.className='danger';button.textContent='RETIRER';
+   async function change(repost){
+    if(again.disabled||button.disabled)return;
+    if(!confirm(repost?'Afficher cette annonce une nouvelle fois à tous, sur le même canal, pendant 7 jours ?':
+      'Retirer cette annonce ?'+(item.has_poster?' Son image sera également supprimée du serveur.':'')))return;
+    again.disabled=button.disabled=true;
     try{
-     await api('/v1/admin/announcements/'+item.id,{method:'DELETE'});
-     $('noticeStatus').textContent='Annonce retirée.';
-     await loadNotices();
-    }catch(e){button.disabled=false;$('noticeStatus').textContent=e.message}
-   };
-   card.append(title,body,button);list.appendChild(card);
+     await api('/v1/admin/announcements/'+item.id+(repost?'/republish':''),{method:repost?'POST':'DELETE'});
+     $('noticeStatus').textContent=repost?'Annonce republiée.':'Annonce retirée.';
+    }catch(e){$('noticeStatus').textContent=e.message}
+    finally{await loadNotices()}
+   }
+   again.onclick=()=>change(true);button.onclick=()=>change(false);
+   const actions=document.createElement('div');
+   actions.style.cssText='display:flex;gap:8px;flex-wrap:wrap';actions.append(again,button);
+   card.append(actions);list.appendChild(card);
   }
  }catch(e){if(seq===noticeRead)list.textContent='Chargement des annonces impossible.'}
 }
-let pendingNotice;
+let pendingNotice,posterData='',posterVersion=0;
+function noticeMode(){
+ const photo=$('noticePhoto').checked;
+ $('noticeMedia').hidden=!photo;
+ if(!photo){
+  posterVersion++;posterData='';$('noticeFile').value='';
+  $('noticePreview').hidden=true;$('noticePreview').removeAttribute('src');
+ }
+ $('noticeMode').textContent=photo||$('noticeHome').checked?
+   'Accueil uniquement, une fois par installation compatible.'+(photo?' Le message est facultatif.':''):
+   'Aucune case cochée. Notification Android uniquement.';
+}
+async function preparePoster(){
+ const seq=++posterVersion,file=$('noticeFile').files[0],info=$('noticeStatus'),preview=$('noticePreview');
+ posterData='';preview.hidden=true;preview.removeAttribute('src');info.textContent='';
+ if(!file)return;
+ if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10*1024*1024){
+  info.textContent='Choisissez une image JPG, PNG ou WebP de 10 Mo maximum.';return;
+ }
+ const url=URL.createObjectURL(file);
+ info.textContent='Préparation de l’affiche…';
+ try{
+  const image=new Image();image.src=url;await image.decode();
+  if(seq!==posterVersion)return;
+  const w=image.naturalWidth,h=image.naturalHeight,canvas=document.createElement('canvas');
+  if(!w||!h||w*h>40000000)throw Error();
+  for(let scale=Math.min(1,1600/Math.max(w,h));;scale*=0.8){
+   canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+   canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+   const data=canvas.toDataURL('image/png');
+   if(data.startsWith('data:image/png;base64,')&&data.length<=800022){
+    posterData=data.split(',')[1];preview.src=data;preview.hidden=false;
+    info.textContent='Affiche prête.';break;
+   }
+   if(Math.max(canvas.width,canvas.height)<320)throw Error();
+  }
+ }catch{if(seq===posterVersion)info.textContent='Image illisible ou trop grande. Choisissez une autre photo.'}
+ finally{URL.revokeObjectURL(url)}
+}
 async function publishNotice(){
  const button=$('noticeSend'),info=$('noticeStatus'),t=$('noticeTitle'),m=$('noticeBody');
  if(button.disabled)return;
- const title=t.value.trim(),message=m.value.trim();
- if(!title||!message){info.textContent='Saisissez un titre et un message.';return}
- if(!confirm('Envoyer à tous les utilisateurs ?\n\n'+title+'\n'+message))return;
- const show_home=$('noticeHome').checked;
- if(!pendingNotice||pendingNotice.title!==title||pendingNotice.message!==message||!!pendingNotice.show_home!==show_home){
+ const photo=$('noticePhoto').checked,show_home=photo||$('noticeHome').checked;
+ const title=t.value.trim()||(photo?'Barka Tunnel':''),message=m.value.trim();
+ if(photo&&!posterData){info.textContent='Sélectionnez une affiche et attendez son aperçu.';return}
+ if(!title||(!message&&!photo)){info.textContent='Saisissez un titre et un message.';return}
+ if(!confirm((show_home?'Afficher sur l’accueil uniquement':'Envoyer une notification Android')+' à tous les utilisateurs ?\n\n'+title+'\n'+message))return;
+ const payload={title,message,show_home,...(photo?{poster:posterData}:{})};
+ const fingerprint=JSON.stringify(payload);
+ if(pendingNotice?.fingerprint!==fingerprint){
    const request_id=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
-   pendingNotice={title,message,request_id,...(show_home?{show_home:true}:{})};
+   pendingNotice={fingerprint,request_id};
  }
- button.disabled=t.disabled=m.disabled=$('noticeHome').disabled=true;
+ const fields=[button,t,m,$('noticeHome'),$('noticePhoto'),$('noticeFile')];
+ fields.forEach(field=>field.disabled=true);
  info.textContent='Publication en cours…';
  try{
-   const result=await api('/v1/admin/announcements',{method:'POST',body:JSON.stringify(pendingNotice)});
+   const result=await api('/v1/admin/announcements',{method:'POST',body:JSON.stringify({...payload,request_id:pendingNotice.request_id})});
    if(!result.id)throw Error();
    info.textContent='Annonce publiée. Réception à la prochaine synchronisation.';
-   t.value=m.value='';$('noticeHome').checked=false;pendingNotice=null;void loadNotices();
- }catch{info.textContent='Publication non confirmée. Réessayez sans modifier le texte.'}
- finally{button.disabled=t.disabled=m.disabled=$('noticeHome').disabled=false}
+   t.value=m.value='';$('noticeHome').checked=$('noticePhoto').checked=false;
+   noticeMode();pendingNotice=null;void loadNotices();
+ }catch{info.textContent='Publication non confirmée. Réessayez sans modifier l’annonce.'}
+ finally{fields.forEach(field=>field.disabled=false)}
 }
 async function saveUpdate(){const body={download_in_app:$('updInternal').checked,enabled:$('updEnabled').checked,mandatory:$('updMandatory').checked,latest_version_code:Number($('updCode').value||1),latest_version_name:$('updName').value.trim(),apk_url:$('updUrl').value.trim(),message:$('updMessage').value.trim()};try{const u=await api('/v1/admin/app-update',{method:'POST',body:JSON.stringify(body)});$('updUrl').value=u.apk_url||APKPURE_URL;$('updateStatus').innerHTML='<span class="ok">Mise à jour enregistrée • '+esc(u.updated_at)+'</span>'}catch(e){$('updateStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}
 async function removeUpdate(){if(!confirm('Retirer la mise à jour ? Les utilisateurs ne recevront plus ce message ni cette notification.'))return;try{const u=await api('/v1/admin/app-update',{method:'DELETE'});$('updEnabled').checked=u.enabled;$('updMandatory').checked=u.mandatory;$('updInternal').checked=u.download_in_app;$('updateStatus').innerHTML='<span class="ok">Mise à jour retirée • '+esc(u.updated_at)+'</span>'}catch(e){$('updateStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}
