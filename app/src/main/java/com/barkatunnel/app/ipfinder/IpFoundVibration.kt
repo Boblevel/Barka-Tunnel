@@ -15,25 +15,15 @@ import com.barkatunnel.app.journal.AppLogStore
 internal class IpFoundVibration(private val context: Context) {
     @Suppress("DEPRECATION")
     fun request(foreground: Boolean, feedbackView: View? = null): Boolean {
-        // Use the same view feedback as the VPN connection button when the screen is visible.
-        // If Android accepts it, do not also request a second vibration from Vibrator.
-        if (foreground && feedbackView?.isShown == true && runCatching {
-                feedbackView.performHapticFeedback(
-                    HapticFeedbackConstants.VIRTUAL_KEY,
-                    HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or
-                        HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
-                )
-            }.getOrDefault(false)) {
-            AppLogStore.add(context, context.getString(R.string.ip_alert_requested))
-            return true
-        }
-        return runCatching {
+        // A view can accept touch feedback without firing the motor. Use the same
+        // physical click as the connect button, with view feedback only as fallback.
+        val requested = runCatching {
             val vibrator = if (Build.VERSION.SDK_INT >= 31)
                 context.getSystemService(VibratorManager::class.java)?.defaultVibrator
             else context.getSystemService(Vibrator::class.java)
             if (vibrator?.hasVibrator() != true) {
                 AppLogStore.add(context, context.getString(R.string.ip_alert_no_vibrator))
-                return false
+                return@runCatching false
             }
             val attributes = AudioAttributes.Builder()
                 .setUsage(if (foreground) AudioAttributes.USAGE_ASSISTANCE_SONIFICATION
@@ -46,9 +36,16 @@ internal class IpFoundVibration(private val context: Context) {
                     vibrator.vibrate(VibrationEffect.createOneShot(80L, 255), attributes)
                 else vibrator.vibrate(80L, attributes)
             }
-            AppLogStore.add(context, context.getString(R.string.ip_alert_requested))
             true
         }.getOrElse { logFailure(it); false }
+        val delivered = requested || (foreground && feedbackView?.isShown == true && runCatching {
+            feedbackView.performHapticFeedback(
+                HapticFeedbackConstants.VIRTUAL_KEY,
+                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
+            )
+        }.getOrDefault(false))
+        if (delivered) AppLogStore.add(context, context.getString(R.string.ip_alert_requested))
+        return delivered
     }
 
     private fun logFailure(error: Throwable) {

@@ -34,6 +34,12 @@ class ResellerPurchaseActivity : AppCompatActivity() {
     private var account: JSONObject? = null
     private var busy = false
     private var resumed = false
+    private var pollingReference: String? = null
+    private var recoveringRequest = false
+    private var resumeRecovery = false
+    private var resumeReference: String? = null
+    private var verifiedPending: String? = null
+    private var openingCheckout = false
     private var polls = 0
     private val handler = Handler(Looper.getMainLooper())
 
@@ -97,7 +103,17 @@ class ResellerPurchaseActivity : AppCompatActivity() {
     }
 
     override fun onResume() { super.onResume(); if (!::state.isInitialized || isFinishing) return; resumed=true; renderPrices(); priceListener=PricingStore.listen(this) { runOnUiThread { renderPrices() } }; PricingSync.refresh(this); polls=0; intent.removeExtra("payment_return"); refresh() }
-    override fun onPause() { priceListener?.let { PricingStore.unlisten(this,it) }; priceListener=null; resumed=false; handler.removeCallbacksAndMessages(null); super.onPause() }
+    override fun onPause() {
+        priceListener?.let { PricingStore.unlisten(this,it) }
+        priceListener = null
+        resumed = false
+        resumeRecovery = false
+        resumeReference = null
+        verifiedPending = null
+        openingCheckout = false
+        handler.removeCallbacksAndMessages(null)
+        super.onPause()
+    }
     override fun onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy() }
 
     private fun showStatus(message: String) {
@@ -149,8 +165,12 @@ class ResellerPurchaseActivity : AppCompatActivity() {
             val result=runCatching(action)
             runOnUiThread {
                 busy=false
+                pollingReference = null
+                recoveringRequest = false
                 if(isDestroyed || isFinishing)return@runOnUiThread
                 result.onSuccess(done).onFailure {
+                    resumeRecovery = false
+                    resumeReference = null
                     if (it.message == "PRICING_CHANGED" && state.optString("reference").isBlank()) {
                         for (key in listOf("request_id", "months", "amount", "quota_limit")) state.remove(key)
                         ResellerPurchaseStore.write(this, state)
@@ -163,10 +183,20 @@ class ResellerPurchaseActivity : AppCompatActivity() {
         }.start()
     }
     private fun startPurchase(openWhenReady: Boolean = true) {
-        if(busy)return
-        val reference=state.optString("reference")
-        if(reference.isNotBlank()) {
-            refresh(reopen = true)
+        if (!resumed || openingCheckout) return
+        val reference = state.optString("reference")
+        if (reference.isNotBlank()) {
+            if (busy && pollingReference != reference) return
+            if (verifiedPending == reference && !busy) {
+                openCheckout(state.optString("checkout_url"))
+            } else {
+                resumeReference = reference
+                if (!busy) refresh()
+            }
+            return
+        }
+        if (busy) {
+            if (recoveringRequest && openWhenReady) resumeRecovery = true
             return
         }
         if(state.optString("request_id").isBlank() && !PricingStore.read(this).resellerPaymentsEnabled) {
@@ -177,15 +207,18 @@ class ResellerPurchaseActivity : AppCompatActivity() {
             ResellerPurchaseStore.write(this,state)
         }
         request({ api(if (state.has("quota_limit")) "start-monthly" else "start",payload().put("request_id",state.getString("request_id")).put("months",state.getInt("months")).apply { if (state.has("quota_limit")) put("quota_limit",state.getInt("quota_limit")); if (state.has("amount")) put("expected_amount",state.getInt("amount")) }) }) {
+            val reopen = resumed && (openWhenReady || resumeRecovery)
+            resumeRecovery = false
             val ref=it.optString("payment_reference")
             if(ref.isBlank()) { showStatus(getString(R.string.reseller_incomplete));return@request }
             state.put("reference",ref)
             val url=if(it.isNull("checkout_url")) "" else it.optString("checkout_url")
             state.put("checkout_url",url);ResellerPurchaseStore.write(this,state)
             render(it)
-            if(it.optString("status")=="pending" && url.isNotBlank()) {
-                if (openWhenReady && resumed) openCheckout(url)
-                else schedule()
+            if (reopen && it.optString("status") == "pending" && url.isNotBlank()) {
+                openCheckout(url)
+            } else if (reopen && it.optString("status") in listOf("creating", "pending")) {
+                resumeReference = ref
             }
         }
     }
@@ -193,29 +226,50 @@ class ResellerPurchaseActivity : AppCompatActivity() {
         if(!com.barkatunnel.app.update.AppUpdateDestination.isValid(url)) {
             showStatus(getString(R.string.reseller_bad_link));return
         }
-        try { startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url))) }
+        if (openingCheckout || !resumed || isDestroyed || isFinishing) return
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW,Uri.parse(url)))
+            openingCheckout = true
+            handler.removeCallbacksAndMessages(null)
+            updateControls()
+        }
         catch(_:Exception) { showStatus(getString(R.string.reseller_browser)) }
     }
-    private fun refresh(reopen: Boolean = false, cancel: Boolean = false) {
-        if(!resumed || busy)return
+    private fun refresh(cancel: Boolean = false) {
+        if (!resumed || busy || openingCheckout) return
+        verifiedPending = null
+        if (cancel) resumeReference = null
         val reference=state.optString("reference")
         if(reference.isBlank() && state.optString("request_id").isNotBlank()) {
             // Reuse the persisted request identifier when the first reply was lost.
+            recoveringRequest = true
             startPurchase(openWhenReady = false);return
         }
+        pollingReference = reference.takeIf { !cancel && it.isNotBlank() }
         request({
             if (reference.isBlank()) api("account", payload())
             else if (cancel) api("cancel", payload().put("payment_reference", reference))
             else api("status", payload().put("payment_reference", reference).put("expire_pending", true))
         }) { result ->
+            val reopen = !cancel && resumed && resumeReference == reference
+            resumeReference = null
             if (reference != state.optString("reference")) return@request
-            render(result)
-            if (reopen && resumed && result.optString("status") == "pending" &&
-                result.optString("payment_reference") == reference) {
-                val url = if (result.isNull("checkout_url")) state.optString("checkout_url")
-                          else result.optString("checkout_url")
-                openCheckout(url)
+            if (reference.isNotBlank() && result.optString("payment_reference") != reference) {
+                showStatus(getString(R.string.reseller_incomplete))
+                schedule()
+                return@request
             }
+            if (reference.isNotBlank() && result.optString("status") == "pending") {
+                val url = result.optString("checkout_url").trim()
+                if (com.barkatunnel.app.update.AppUpdateDestination.isValid(url) && url != state.optString("checkout_url")) {
+                    state.put("checkout_url", url)
+                    ResellerPurchaseStore.write(this, state)
+                }
+                if (resumed) verifiedPending = reference
+            }
+            if (reopen && result.optString("status") == "creating") resumeReference = reference
+            render(result)
+            if (reopen && verifiedPending == reference) openCheckout(state.optString("checkout_url"))
         }
     }
     private fun render(result:JSONObject) {
@@ -263,18 +317,19 @@ class ResellerPurchaseActivity : AppCompatActivity() {
     }
     private fun updateControls() {
         val editable = !busy && state.optString("reference").isBlank() && state.optString("request_id").isBlank()
-        pay.isEnabled = !busy
+        pay.isEnabled = !openingCheckout && (!busy || pollingReference != null || recoveringRequest)
         findViewById<View>(R.id.changePendingOffer).apply {
             visibility = if (state.optString("reference").isNotBlank()) View.VISIBLE else View.GONE
-            isEnabled = !busy
+            isEnabled = !busy && !openingCheckout
         }
         for (index in 0 until plans.childCount) plans.getChildAt(index).isEnabled = editable
         renderPrices()
     }
     private fun renderPrices() {
         if (busy || !::plans.isInitialized || isDestroyed) return
-        val enabled = PricingStore.read(this).resellerPaymentsEnabled || state.optString("request_id").isNotBlank()
-        pay.isEnabled = !busy && enabled
+        val enabled = PricingStore.read(this).resellerPaymentsEnabled || state.optString("request_id").isNotBlank() ||
+            state.optString("reference").isNotBlank()
+        pay.isEnabled = !openingCheckout && enabled
         findViewById<android.view.View>(R.id.paymentsPausedNotice).visibility = if (enabled) android.view.View.GONE else android.view.View.VISIBLE
         pay.visibility = if (enabled) android.view.View.VISIBLE else android.view.View.GONE
         if (state.optString("reference").isNotBlank() || state.optString("request_id").isNotBlank())

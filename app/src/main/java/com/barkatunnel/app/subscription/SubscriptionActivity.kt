@@ -32,6 +32,9 @@ class SubscriptionActivity : AppCompatActivity() {
     private val paymentHandler = Handler(Looper.getMainLooper())
     @Volatile private var checkingPayment = false
     @Volatile private var activatingPayment = false
+    private var checkingForCancellation = false
+    private var verifiedPending: String? = null
+    private var openingCheckout = false
     private var resumeReference: String? = null
     private var paymentPollAttempts = 0
     private var confirmationDialog: AlertDialog? = null
@@ -89,6 +92,8 @@ class SubscriptionActivity : AppCompatActivity() {
     override fun onPause() {
         priceListener?.let { PricingStore.unlisten(this, it) }; priceListener = null
         paymentPageResumed = false
+        verifiedPending = null
+        openingCheckout = false
         resumeReference = null
         paymentHandler.removeCallbacksAndMessages(null)
         super.onPause()
@@ -102,13 +107,17 @@ class SubscriptionActivity : AppCompatActivity() {
     }
 
     private fun startPayment() {
-        if (creatingPayment || checkingPayment || activatingPayment) return
+        if (!paymentPageResumed || creatingPayment || checkingForCancellation || activatingPayment || openingCheckout) return
         PendingPaymentStore.confirmedCode(this)?.let { activatePaidCode(it); return }
         PendingPaymentStore.reference(this)?.let { reference ->
-            resumeReference = reference
-            checkPendingPayment()
+            // Join the automatic status check if the user taps immediately on return.
+            if (checkingPayment || verifiedPending != reference) {
+                resumeReference = reference
+                checkPendingPayment()
+            } else openCheckout(PendingPaymentStore.checkoutUrl(this).orEmpty())
             return
         }
+        if (checkingPayment) return
         if (!PricingStore.read(this).subscriptionPaymentsEnabled) {
             Toast.makeText(this, R.string.payments_paused, Toast.LENGTH_LONG).show()
             return
@@ -174,19 +183,26 @@ class SubscriptionActivity : AppCompatActivity() {
     }
 
     private fun openCheckout(url: String) {
+        if (openingCheckout || !paymentPageResumed || isFinishing || isDestroyed) return
         if (!com.barkatunnel.app.update.AppUpdateDestination.isValid(url) ||
             runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isFailure) {
             Toast.makeText(this, R.string.payment_action_retry, Toast.LENGTH_LONG).show()
             schedulePaymentCheck()
+        } else {
+            openingCheckout = true
+            paymentHandler.removeCallbacksAndMessages(null)
+            renderPrices()
         }
     }
 
     private fun checkPendingPayment(cancel: Boolean = false) {
-        if (!paymentPageResumed || isFinishing || isDestroyed) return
+        if (!paymentPageResumed || openingCheckout || isFinishing || isDestroyed) return
         PendingPaymentStore.confirmedCode(this)?.let { activatePaidCode(it); return }
         val reference = PendingPaymentStore.reference(this) ?: return
         if (checkingPayment) return
         checkingPayment = true
+        checkingForCancellation = cancel
+        verifiedPending = null
         paymentHandler.removeCallbacksAndMessages(null)
         renderPrices()
 
@@ -196,13 +212,15 @@ class SubscriptionActivity : AppCompatActivity() {
                 runOnUiThread {
                     checkingPayment = false
                     if (isDestroyed || isFinishing) return@runOnUiThread
-                    if (PendingPaymentStore.reference(this) != reference) {
+                    checkingForCancellation = false
+                    val resume = !cancel && resumeReference == reference && paymentPageResumed
+                    resumeReference = null
+                    if (PendingPaymentStore.reference(this) != reference || PendingPaymentStore.confirmedCode(this) != null) {
                         syncPendingPlan()
                         return@runOnUiThread
                     }
+                    if (status.status == "pending" && paymentPageResumed) verifiedPending = reference
                     renderPrices()
-                    val resume = resumeReference == reference && paymentPageResumed
-                    resumeReference = null
                     when (status.status) {
                         "paid" -> {
                             AppLogStore.add(this, "Paiement • Confirmation reçue.")
@@ -224,6 +242,7 @@ class SubscriptionActivity : AppCompatActivity() {
                         "pending", "creating" -> {
                             if (cancel && paymentPageResumed)
                                 Toast.makeText(this, R.string.payment_action_retry, Toast.LENGTH_LONG).show()
+                            if (resume && status.status == "creating") resumeReference = reference
                             if (resume && status.status == "pending") openCheckout(PendingPaymentStore.checkoutUrl(this).orEmpty())
                             else schedulePaymentCheck()
                         }
@@ -240,6 +259,7 @@ class SubscriptionActivity : AppCompatActivity() {
                 runOnUiThread {
                     checkingPayment = false
                     if (isDestroyed || isFinishing) return@runOnUiThread
+                    checkingForCancellation = false
                     renderPrices()
                     if ((cancel || resumeReference == reference) && paymentPageResumed)
                         Toast.makeText(this, R.string.payment_action_retry, Toast.LENGTH_LONG).show()
@@ -370,9 +390,10 @@ class SubscriptionActivity : AppCompatActivity() {
             if (unpaid) R.string.checkout_wait else R.string.subscription_payment_help)
         findViewById<android.view.View>(R.id.changePendingOffer).apply {
             visibility = if (unpaid) android.view.View.VISIBLE else android.view.View.GONE
-            isEnabled = !checkingPayment && !activatingPayment
+            isEnabled = !checkingPayment && !activatingPayment && !openingCheckout
         }
-        payButton.isEnabled = enabled && !checkingPayment && !activatingPayment
+        payButton.isEnabled = enabled && !openingCheckout && !activatingPayment &&
+            (!checkingPayment || (unpaid && !checkingForCancellation))
         val pendingPlan = PendingPaymentStore.planId(this)
         displayedPrices = PricingStore.read(this).prices.toMutableMap().apply {
             if (PendingPaymentStore.reference(this@SubscriptionActivity) != null && pendingPlan in this) {

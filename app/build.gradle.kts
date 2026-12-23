@@ -11,7 +11,7 @@ android {
         applicationId = "com.barkatunnel.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 155
+        versionCode = 156
         versionName = "2.6.5.7"
 
         ndk {

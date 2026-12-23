@@ -294,7 +294,9 @@ class IpFinderActivity : AppCompatActivity() {
         )
     }
 
-    private fun refreshNetworkState() {
+    private fun refreshNetworkState() = refreshNetworkState(explicitMatch = false)
+
+    private fun refreshNetworkState(explicitMatch: Boolean) {
         if (!::wifiWarning.isInitialized) return
         val wifiActive = isWifiActive()
         wifiWarning.setText(
@@ -312,7 +314,8 @@ class IpFinderActivity : AppCompatActivity() {
         )
 
         val currentIp = currentVisibleIpv4()
-        val networkChanged = !displayInitialized || currentIp != lastCurrentIp
+        val newAddress = displayInitialized && currentIp != lastCurrentIp
+        val networkChanged = !displayInitialized || newAddress
         displayInitialized = true
         lastCurrentIp = currentIp
         if (!searching) searchPatterns = parsePatterns(ipInput.text.toString())
@@ -329,6 +332,12 @@ class IpFinderActivity : AppCompatActivity() {
 
         // Historical search success is not evidence that the address is still active.
         val foundStillCurrent = compatible && currentIp == IpSearchService.foundIp
+        // The service owns automatic search alerts. Cover manual network changes
+        // without replaying a success on initial display or subsequent refreshes.
+        if (compatible && !wifiActive && !searching && !IpSearchService.active &&
+            foreground?.get() === this && (explicitMatch || (newAddress && !foundStillCurrent))) {
+            vibrateOnce()
+        }
         statusText.text = when {
             searching -> IpSearchService.status.ifEmpty { getString(R.string.ip_finder_searching) }
             foundStillCurrent -> getString(R.string.ip_finder_found_detail, currentIp)
@@ -361,7 +370,7 @@ class IpFinderActivity : AppCompatActivity() {
         }
 
         val current = currentVisibleIpv4()
-        if (current != null && matchesSearchPattern(current)) { refreshNetworkState(); vibrateOnce(); return }
+        if (current != null && matchesSearchPattern(current)) { refreshNetworkState(explicitMatch = true); return }
         if (!BarkaAssistantService.isSelected(this)) {
             Toast.makeText(
                 this,

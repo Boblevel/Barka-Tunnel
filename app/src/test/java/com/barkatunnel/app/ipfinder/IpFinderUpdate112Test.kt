@@ -129,7 +129,8 @@ class IpFinderUpdate112Test {
         AssistantRoles.held = true
         launchSelection(Settings.ACTION_VOICE_INPUT_SETTINGS)
     }
-    @Test fun detectsColorsAndHidesSearchAsSoonAsMobileIpMatches() {
+    @Test @Config(shadows = [RecordingSystemVibrator::class])
+    fun detectsColorsAndHidesSearchAsSoonAsMobileIpMatches() {
         context.getSharedPreferences("barka_home_preferences", Context.MODE_PRIVATE).edit()
             .putString("selected_network_id", "orange_bf").commit()
         val cm=context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
@@ -180,11 +181,18 @@ class IpFinderUpdate112Test {
             assertEquals("—", result.text.toString())
             assertEquals(androidx.core.content.ContextCompat.getColor(activity,R.color.barka_text_secondary),result.currentTextColor)
             // Some ROMs omit the link callback. Polling must recover without leaving the page.
+            val motor = context.getSystemService(android.os.Vibrator::class.java)
+            shadowOf(motor).setHasVibrator(true)
+            RecordingSystemVibrator.resetRequests()
             val good=link("10.161.2.3");manager.setLinkProperties(network,good)
             shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(10))
             shadowOf(android.os.Looper.getMainLooper()).idle()
             assertEquals(View.GONE,button.visibility)
             assertEquals(androidx.core.content.ContextCompat.getColor(activity,R.color.barka_green),result.currentTextColor)
+            assertEquals(1, RecordingSystemVibrator.getRequestedEffects().size)
+            manager.networkCallbacks.forEach { it.onLinkPropertiesChanged(network,good) }
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertEquals(1, RecordingSystemVibrator.getRequestedEffects().size)
         } finally {controller.pause().stop().destroy()}
     }
 

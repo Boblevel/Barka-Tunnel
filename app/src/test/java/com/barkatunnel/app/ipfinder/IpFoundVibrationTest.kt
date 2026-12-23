@@ -49,38 +49,39 @@ class IpFoundVibrationTest {
         assertEquals(1, RecordingSystemVibrator.getRequestTimes().size)
     }
 
-    @Test fun acceptedVpnStyleViewFeedbackDoesNotAlsoCallVibrator() {
+    @Test fun visibleViewCannotSwallowThePhysicalClick() {
         val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.getSystemService(Vibrator::class.java)).setHasVibrator(true)
         var calls = 0
         val view = object : View(app) {
             override fun isShown() = true
             override fun performHapticFeedback(kind: Int, flags: Int): Boolean {
                 calls++
-                assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, kind)
-                @Suppress("DEPRECATION")
-                val expected = HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or
-                    HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
-                assertEquals(expected, flags)
                 return true
             }
         }
         assertTrue(IpFoundVibration(app).request(true, view))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
-        assertEquals(1, calls)
-        assertTrue(RecordingSystemVibrator.getRequestTimes().isEmpty())
+        assertEquals(0, calls)
+        assertEquals(listOf(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)),
+            RecordingSystemVibrator.getRequestedEffects())
     }
 
-    @Test fun rejectedViewFeedbackFallsBackToExactlyOneClick() {
+    @Test fun visibleViewFallsBackToTouchFeedbackWithoutMotor() {
         val app = RuntimeEnvironment.getApplication()
-        shadowOf(app.getSystemService(Vibrator::class.java)).setHasVibrator(true)
+        shadowOf(app.getSystemService(Vibrator::class.java)).setHasVibrator(false)
+        var feedback = -1
         val view = object : View(app) {
             override fun isShown() = true
-            override fun performHapticFeedback(kind: Int, flags: Int) = false
+            override fun performHapticFeedback(kind: Int, flags: Int): Boolean {
+                feedback = kind
+                return true
+            }
         }
         assertTrue(IpFoundVibration(app).request(true, view))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
-        assertEquals(listOf(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)),
-            RecordingSystemVibrator.getRequestedEffects())
+        assertEquals(HapticFeedbackConstants.VIRTUAL_KEY, feedback)
+        assertTrue(RecordingSystemVibrator.getRequestTimes().isEmpty())
     }
 
 }

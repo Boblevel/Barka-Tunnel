@@ -22,11 +22,14 @@ class PendingOfferBackend {
     @Implementation fun getPricing(): org.json.JSONObject = throw java.io.IOException("Offline test catalog")
 
     companion object {
+        @Volatile var hold: java.util.concurrent.CountDownLatch? = null
+        @Volatile var status = "pending"
         val checks = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Boolean>>())
     }
     @Implementation fun checkPaymentStatus(reference: String, cancelPending: Boolean): BackendPaymentStatus {
         checks.add(reference to cancelPending)
-        return BackendPaymentStatus("pending", null, "En attente")
+        hold?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        return BackendPaymentStatus(status, null, "En attente")
     }
 }
 
@@ -42,6 +45,40 @@ class PendingOfferTest {
         }
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(field.getBoolean(activity))
+    }
+
+    @Test fun oneClickDuringAutomaticCheckResumesOnlyTheExistingPayment() = tapDuringCheck("pending")
+    @Test fun expiryDuringCheckNeverReopensCheckout() = tapDuringCheck("failed")
+
+    private fun tapDuringCheck(status: String) {
+        PendingOfferBackend.checks.clear()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        PendingOfferBackend.hold = gate
+        PendingOfferBackend.status = status
+        val context = RuntimeEnvironment.getApplication()
+        PendingPaymentStore.save(context,"BARKA-existing","1m","https://example.org/checkout")
+        val controller = Robolectric.buildActivity(SubscriptionActivity::class.java).setup()
+        val activity = controller.get()
+        try {
+            val pay = activity.findViewById<android.view.View>(R.id.payButton)
+            assertTrue(pay.isEnabled)
+            pay.performClick()
+            pay.performClick()
+            assertNull(shadowOf(activity).nextStartedActivity)
+            gate.countDown()
+            waitForStatus(activity)
+            assertEquals(listOf("BARKA-existing" to false), PendingOfferBackend.checks.toList())
+            if (status == "pending") {
+                assertEquals("https://example.org/checkout",shadowOf(activity).nextStartedActivity?.data?.toString())
+                assertEquals("BARKA-existing", PendingPaymentStore.reference(activity))
+            } else assertNull(PendingPaymentStore.reference(activity))
+            assertNull(shadowOf(activity).nextStartedActivity)
+        } finally {
+            gate.countDown()
+            PendingOfferBackend.hold = null
+            PendingOfferBackend.status = "pending"
+            controller.pause().stop().destroy()
+        }
     }
 
     @Test fun reopeningPurchaseRestoresItsOfferAndCannotReplaceItsReference() {
@@ -62,8 +99,8 @@ class PendingOfferTest {
             assertTrue(pay.isEnabled)
             assertEquals(activity.getString(R.string.checkout_resume),pay.text.toString())
             pay.performClick()
-            waitForStatus(activity)
-            assertEquals(listOf(check,check),PendingOfferBackend.checks.toList())
+            pay.performClick()
+            assertEquals(listOf(check),PendingOfferBackend.checks.toList())
             assertEquals("https://example.org/checkout",shadowOf(activity).nextStartedActivity?.data?.toString())
             assertEquals("BARKA-pending-offer",PendingPaymentStore.reference(activity))
             assertEquals("1m",PendingPaymentStore.planId(activity))

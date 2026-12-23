@@ -27,17 +27,24 @@ class CheckoutBackendShadow {
 
     companion object {
         val calls = Collections.synchronizedList(mutableListOf<String>())
+        @Volatile var hold: java.util.concurrent.CountDownLatch? = null
         var result = "failed"
     }
     @Implementation fun resellerPurchase(action: String, payload: JSONObject): JSONObject {
         calls.add(action)
         return when(action) {
             "account" -> JSONObject()
-            "start", "start-monthly" -> JSONObject().put("payment_reference", "BTR-return-test").put("status", "pending")
-                .put("checkout_url", "https://example.org/checkout").put("amount", 5000 * payload.getInt("months"))
+            "start", "start-monthly" -> {
+                hold?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                JSONObject().put("payment_reference", "BTR-return-test").put("status", "pending")
+                    .put("checkout_url", "https://example.org/checkout").put("amount", 5000 * payload.getInt("months"))
+            }
             "status", "cancel" -> {
                 check(payload.getString("payment_reference") == "BTR-return-test")
-                if (action == "status") check(payload.getBoolean("expire_pending"))
+                if (action == "status") {
+                    check(payload.getBoolean("expire_pending"))
+                    hold?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                }
                 if (result == "offline") throw BarkaBackendException("Connectez-vous à un réseau, puis réessayez.")
                 JSONObject().put("payment_reference", "BTR-return-test").put("status", result)
                     .put("message", when (result) {
@@ -68,6 +75,67 @@ class ResellerCheckoutReturnTest {
     }
     private fun texts(view: View): List<String> = (if(view is TextView) listOf(view.text.toString()) else emptyList()) +
         (if(view is ViewGroup) (0 until view.childCount).flatMap { texts(view.getChildAt(it)) } else emptyList())
+
+    @Test fun oneClickWhileRecoveringALostStartResponseReusesTheOrder() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val state = ResellerPurchaseStore.read(context)
+            .put("request_id", "original-id").put("months", 1).put("quota_limit", 30)
+        ResellerPurchaseStore.write(context, state)
+        val gate = java.util.concurrent.CountDownLatch(1)
+        CheckoutBackendShadow.hold = gate
+        val controller = Robolectric.buildActivity(ResellerPurchaseActivity::class.java).create().start().resume()
+        val a = controller.get()
+        try {
+            val pay = a.findViewById<View>(R.id.resellerPay)
+            assertTrue(pay.isEnabled)
+            pay.performClick()
+            gate.countDown()
+            idle(a)
+            assertEquals(listOf("start-monthly"),CheckoutBackendShadow.calls.toList())
+            assertEquals("original-id", ResellerPurchaseStore.read(a).getString("request_id"))
+            assertEquals("https://example.org/checkout",shadowOf(a).nextStartedActivity?.data?.toString())
+            assertNull(shadowOf(a).nextStartedActivity)
+        } finally {
+            gate.countDown()
+            CheckoutBackendShadow.hold = null
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun tapDuringPollUsesOneExistingCheckout() = tapDuringPoll("pending")
+    @Test fun confirmedPurchaseDuringPollNeverReopensCheckout() = tapDuringPoll("paid")
+
+    private fun tapDuringPoll(result: String) {
+        CheckoutBackendShadow.result = result
+        val controller = Robolectric.buildActivity(ResellerPurchaseActivity::class.java).create().start().resume()
+        val a = controller.get()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        try {
+            idle(a)
+            val pay = a.findViewById<View>(R.id.resellerPay)
+            pay.performClick()
+            idle(a)
+            assertNotNull(shadowOf(a).nextStartedActivity)
+            CheckoutBackendShadow.hold = gate
+            controller.pause().resume()
+            assertTrue(pay.isEnabled)
+            pay.performClick()
+            pay.performClick()
+            assertNull(shadowOf(a).nextStartedActivity)
+            gate.countDown()
+            idle(a)
+            assertEquals(listOf("account","start-monthly","status"),CheckoutBackendShadow.calls.toList())
+            if (result == "pending") {
+                assertEquals("https://example.org/checkout",shadowOf(a).nextStartedActivity?.data?.toString())
+                assertEquals("BTR-return-test", ResellerPurchaseStore.read(a).getString("reference"))
+            } else assertFalse(ResellerPurchaseStore.read(a).has("reference"))
+            assertNull(shadowOf(a).nextStartedActivity)
+        } finally {
+            gate.countDown()
+            CheckoutBackendShadow.hold = null
+            controller.pause().stop().destroy()
+        }
+    }
 
     @Test fun unpaidReturnResumesSameCheckoutUntilExplicitChange() {
         CheckoutBackendShadow.result="pending"
@@ -105,7 +173,7 @@ class ResellerCheckoutReturnTest {
             org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
                 .getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
             idle(a)
-            assertEquals(listOf("account","start-monthly","status","status","status","cancel"),CheckoutBackendShadow.calls.toList())
+            assertEquals(listOf("account","start-monthly","status","status","cancel"),CheckoutBackendShadow.calls.toList())
             assertEquals(View.GONE,change.visibility)
             val state=ResellerPurchaseStore.read(a)
             assertEquals(before,state.getString("owner_key"))
