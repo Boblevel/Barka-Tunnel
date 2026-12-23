@@ -803,6 +803,8 @@ function noticeMode(){
  if(!photo){
   posterVersion++;posterData='';$('noticeFile').value='';
   $('noticePreview').hidden=true;$('noticePreview').removeAttribute('src');
+  $('noticeSend').disabled=false;
+  if(!$('noticePhoto').disabled)$('noticeStatus').textContent='';
  }
  $('noticeMode').textContent=photo||$('noticeHome').checked?
    'Accueil uniquement, une fois par installation compatible.'+(photo?' Le message est facultatif.':''):
@@ -811,13 +813,25 @@ function noticeMode(){
 async function preparePoster(){
  const seq=++posterVersion,file=$('noticeFile').files[0],info=$('noticeStatus'),preview=$('noticePreview');
  posterData='';preview.hidden=true;preview.removeAttribute('src');info.textContent='';
- if(!file)return;
- if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10*1024*1024){
-  info.textContent='Choisissez une image JPG, PNG ou WebP de 10 Mo maximum.';return;
+ const send=$('noticeSend');
+ send.disabled=false;
+ if(!file||!$('noticePhoto').checked)return;
+ const type=(!file.type||file.type==='application/octet-stream')?
+  ({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'})[file.name.split('.').pop().toLowerCase()]:file.type;
+ if(!['image/jpeg','image/png','image/webp'].includes(type)||!file.size||file.size>10*1024*1024){
+  $('noticeFile').value='';info.textContent='Choisissez une image JPG, PNG ou WebP de 10 Mo maximum.';return;
  }
- const url=URL.createObjectURL(file);
+ send.disabled=true;
  info.textContent='Préparation de l’affiche…';
  try{
+  // The admin page allows data: images, but blocks blob: URLs.
+  const url=await new Promise((resolve,reject)=>{
+   const reader=new FileReader();
+   reader.onload=()=>resolve(reader.result);
+   reader.onerror=reader.onabort=reject;
+   reader.readAsDataURL(file.slice(0,file.size,type));
+  });
+  if(seq!==posterVersion)return;
   const image=new Image();image.src=url;await image.decode();
   if(seq!==posterVersion)return;
   const w=image.naturalWidth,h=image.naturalHeight,canvas=document.createElement('canvas');
@@ -827,20 +841,30 @@ async function preparePoster(){
    canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
    const data=canvas.toDataURL('image/png');
    if(data.startsWith('data:image/png;base64,')&&data.length<=800022){
-    posterData=data.split(',')[1];preview.src=data;preview.hidden=false;
+    preview.src=data;await preview.decode();
+    if(seq!==posterVersion)return;
+    posterData=data.split(',')[1];preview.hidden=false;
     info.textContent='Affiche prête.';break;
    }
    if(Math.max(canvas.width,canvas.height)<320)throw Error();
   }
- }catch{if(seq===posterVersion)info.textContent='Image illisible ou trop grande. Choisissez une autre photo.'}
- finally{URL.revokeObjectURL(url)}
+ }catch{
+  if(seq===posterVersion){
+   $('noticeFile').value='';preview.removeAttribute('src');
+   info.textContent='Image illisible ou trop grande. Choisissez une autre photo.';
+  }
+ }finally{if(seq===posterVersion)send.disabled=false}
 }
 async function publishNotice(){
  const button=$('noticeSend'),info=$('noticeStatus'),t=$('noticeTitle'),m=$('noticeBody');
  if(button.disabled)return;
  const photo=$('noticePhoto').checked,show_home=photo||$('noticeHome').checked;
  const title=t.value.trim()||(photo?'Barka Tunnel':''),message=m.value.trim();
- if(photo&&!posterData){info.textContent='Sélectionnez une affiche et attendez son aperçu.';return}
+ if(photo&&!posterData){
+  if($('noticeFile').files.length)await preparePoster();
+  else if(!info.textContent)info.textContent='Choisissez une affiche avant l’envoi.';
+  return;
+ }
  if(!title||(!message&&!photo)){info.textContent='Saisissez un titre et un message.';return}
  if(!confirm((show_home?'Afficher sur l’accueil uniquement':'Envoyer une notification Android')+' à tous les utilisateurs ?\n\n'+title+'\n'+message))return;
  const payload={title,message,show_home,...(photo?{poster:posterData}:{})};

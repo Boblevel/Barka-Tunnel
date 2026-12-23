@@ -1,8 +1,10 @@
 """Browser regression checks using local fixtures, never a production panel."""
 from pathlib import Path
+import base64
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from app.admin_panel import ADMIN_PANEL_HTML
+from app.main import admin_panel, _poster_bytes
 from app.reseller_panel import RESELLER_PANEL_HTML
 from playwright.sync_api import sync_playwright
 
@@ -162,5 +164,35 @@ with sync_playwright() as pw:
   assert page.locator('.page[data-page=dashboard] .quick > .category-icon').count()==3
   assert not errors,errors
   page.close()
+ # Exercise the actual /admin image policy on mobile. A bare HTML fixture
+ # misses CSP failures that prevent selecting a perfectly valid photo.
+ page=browser.new_page(is_mobile=True,viewport=dict(width=393,height=873))
+ page.set_default_timeout(8000)
+ admin=admin_panel()
+ sent=[]
+ def notice_route(route):
+  if route.request.url.endswith('/admin'):
+   return route.fulfill(body=admin.body,headers=dict(admin.headers))
+  if route.request.method=='POST' and route.request.url.endswith('/v1/admin/announcements'):
+   sent.append(route.request.post_data_json)
+   return route.fulfill(json={'id':len(sent)})
+  return route.fulfill(json={'messages':[]})
+ page.route('**/*',notice_route)
+ page.on('dialog',lambda dialog:dialog.accept())
+ page.goto('https://panel.test/admin')
+ page.evaluate("""()=>{ $('app').classList.remove('hidden');$('loginCard').classList.add('hidden');
+  const box=$('noticePhoto').closest('.page');box.style.display='block';box.classList.remove('hidden'); }""")
+ page.locator('#noticePhoto').check()
+ for mime,ext in [('image/png','png'),('image/jpeg','jpg'),('image/webp','webp')]:
+  sample=page.evaluate("type=>document.createElement('canvas').toDataURL(type).split(',')[1]",mime)
+  page.locator('#noticeFile').set_input_files(dict(name='test.'+ext,mimeType=mime,buffer=base64.b64decode(sample)))
+  page.locator('#noticePreview').wait_for(state='visible')
+  assert page.locator('#noticePreview').evaluate('img=>img.naturalWidth')>0
+  assert page.locator('#noticeSend').is_enabled()
+ page.locator('#noticeSend').click()
+ page.locator('#noticePhoto:not(:checked)').wait_for()
+ assert len(sent)==1 and sent[0]['show_home'] and not sent[0]['message']
+ assert _poster_bytes(sent[0]['poster'])
+ page.close()
  browser.close()
 print('9 tailles : listes/fiches, retour, saisies conservées, icônes uniques, aucun débordement horizontal.')
