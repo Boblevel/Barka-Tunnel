@@ -196,7 +196,8 @@ class IpFinderUpdate112Test {
         } finally {controller.pause().stop().destroy()}
     }
 
-    @Test fun wifiAddressIsDisplayedLiveWithRedGreenAndSearchAction() {
+    @Test @Config(shadows = [RecordingSystemVibrator::class])
+    fun wifiAddressIsDisplayedLiveWithRedGreenAndSearchAction() {
         val cm=context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
         val manager=shadowOf(cm);manager.clearAllNetworks()
         val network=org.robolectric.shadows.ShadowNetwork.newInstance(43)
@@ -221,6 +222,11 @@ class IpFinderUpdate112Test {
             val button=activity.findViewById<View>(R.id.scanButton)
             assertEquals("192.168.1.50",result.text.toString())
             assertEquals(View.VISIBLE,button.visibility);assertTrue(button.isEnabled)
+            RecordingSystemVibrator.resetRequests()
+            shadowOf(context.getSystemService(android.os.Vibrator::class.java)).setHasVibrator(true)
+            button.performClick()
+            assertEquals(listOf(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_CLICK)),
+                RecordingSystemVibrator.getRequestedEffects())
             activity.findViewById<android.widget.EditText>(R.id.ipInput).setText("=192.168.1.50")
             assertEquals(View.GONE,button.visibility)
             assertEquals(androidx.core.content.ContextCompat.getColor(activity,R.color.barka_green),result.currentTextColor)

@@ -17,6 +17,32 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class)
 class TunnelControlDiagnosticTest {
+    @Test fun onlyPosterReadsCanExceedTheControlLimit() {
+        val request = Request.Builder().url(BarkaBackendClient.BASE_URL + "/v1/announcements/23/poster").build()
+        fun read(r: Request, text: String) =
+            TunnelControlTransport.readResponse(r, okio.Buffer().writeUtf8(text))
+        val full = org.json.JSONObject().put("poster", "A".repeat(800000)).toString()
+        assertEquals(full, read(request, full))
+        assertThrows(java.io.IOException::class.java) { read(request, "a".repeat(801025)) }
+        for (url in listOf(BarkaBackendClient.BASE_URL + "/v1/pricing",
+                BarkaBackendClient.BASE_URL + "/v1/announcements/1/poster/other",
+                "https://example.org/v1/announcements/23/poster")) {
+            val ordinary = request.newBuilder().url(url).build()
+            val maximum = "a".repeat(65536)
+            assertEquals(maximum, read(ordinary, maximum))
+            assertThrows(java.io.IOException::class.java) { read(ordinary, maximum + "a") }
+        }
+    }
+
+    @Test fun directCheckoutRejectsUnknownRoutesBeforeNetworkAccess() {
+        assertThrows(IllegalArgumentException::class.java) {
+            TunnelControlTransport.directCheckout("/v1/payments/start", null)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            TunnelControlTransport.directCheckout("/v1/access/check", org.json.JSONObject())
+        }
+    }
+
     @Test fun distinguishesSocksTlsAndHttpStagesWithoutLeakingValues() {
         val call = OkHttpClient().newCall(Request.Builder().url("https://private.invalid/secret").build())
         val trace = TunnelControlTransport.ControlTrace()

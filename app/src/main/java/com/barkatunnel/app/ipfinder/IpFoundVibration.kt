@@ -13,10 +13,25 @@ import com.barkatunnel.app.journal.AppLogStore
 
 /** One VPN-button-style click per completed search, without a delayed second pulse. */
 internal class IpFoundVibration(private val context: Context) {
-    @Suppress("DEPRECATION")
+    fun press(view: View) = pulse(true, view)
+
     fun request(foreground: Boolean, feedbackView: View? = null): Boolean {
-        // A view can accept touch feedback without firing the motor. Use the same
-        // physical click as the connect button, with view feedback only as fallback.
+        val requested = pulse(foreground, feedbackView)
+        if (requested) AppLogStore.add(context, context.getString(R.string.ip_alert_requested))
+        return requested
+    }
+
+    @Suppress("DEPRECATION")
+    private fun pulse(foreground: Boolean, feedbackView: View?): Boolean {
+        // Match MainActivity's power-button press. Both calls happen on the same
+        // event, without scheduling a second pulse or depending on the view result.
+        val touch = foreground && feedbackView?.isShown == true && runCatching {
+            feedbackView.performHapticFeedback(
+                HapticFeedbackConstants.VIRTUAL_KEY,
+                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING or
+                    HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING
+            )
+        }.getOrDefault(false)
         val requested = runCatching {
             val vibrator = if (Build.VERSION.SDK_INT >= 31)
                 context.getSystemService(VibratorManager::class.java)?.defaultVibrator
@@ -34,18 +49,12 @@ internal class IpFoundVibration(private val context: Context) {
             } else {
                 if (Build.VERSION.SDK_INT >= 26)
                     vibrator.vibrate(VibrationEffect.createOneShot(80L, 255), attributes)
+                else if (foreground) vibrator.vibrate(80L)
                 else vibrator.vibrate(80L, attributes)
             }
             true
         }.getOrElse { logFailure(it); false }
-        val delivered = requested || (foreground && feedbackView?.isShown == true && runCatching {
-            feedbackView.performHapticFeedback(
-                HapticFeedbackConstants.VIRTUAL_KEY,
-                HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
-            )
-        }.getOrDefault(false))
-        if (delivered) AppLogStore.add(context, context.getString(R.string.ip_alert_requested))
-        return delivered
+        return requested || touch
     }
 
     private fun logFailure(error: Throwable) {

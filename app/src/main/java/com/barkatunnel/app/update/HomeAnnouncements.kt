@@ -24,9 +24,21 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
     private var busy = false
     private var generation = 0L
     private var lastCheck: Long? = null
+    private val retry = Runnable { refresh() }
+    private var retryDelay = 5_000L
+
+    private fun retryLater() {
+        lastCheck = null
+        activity.window.decorView.apply {
+            removeCallbacks(retry)
+            postDelayed(retry, retryDelay)
+        }
+        retryDelay = minOf(60_000L, retryDelay * 2)
+    }
 
     fun pause() {
         generation++
+        activity.window.decorView.removeCallbacks(retry)
         lastCheck = null
         visible?.dismiss()
         visible = null
@@ -35,6 +47,7 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
     fun refresh() {
         if (busy || !home() || activity.isFinishing || activity.isDestroyed) return
         if (lastCheck?.let { SystemClock.elapsedRealtime() - it < 55_000L } == true) return
+        activity.window.decorView.removeCallbacks(retry)
         val request = generation
         val app = activity.applicationContext
         val last = prefs.getLong("last", 0L)
@@ -53,7 +66,12 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
                     refresh()
                     return@runOnUiThread
                 }
-                if (result != null) display(result, next, poster)
+                if (result == null || (!showing && next?.optBoolean("has_poster") == true && poster == null)) {
+                    retryLater()
+                    return@runOnUiThread
+                }
+                retryDelay = 5_000L
+                display(result, next, poster)
             }
         }.start()
     }

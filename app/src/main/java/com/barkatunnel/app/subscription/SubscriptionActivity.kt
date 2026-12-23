@@ -126,10 +126,7 @@ class SubscriptionActivity : AppCompatActivity() {
         val purchaseAmount = selectedAmount
         creatingPayment = true
         payButton.isEnabled = false
-        AppLogStore.add(
-            this,
-            "Paiement • Offre sélectionnée : $selectedPlanId • $selectedAmount XOF"
-        )
+        findViewById<android.widget.TextView>(R.id.checkoutHelp).setText(R.string.reseller_creating)
 
         Thread {
             try {
@@ -151,16 +148,15 @@ class SubscriptionActivity : AppCompatActivity() {
                     }
                     return@Thread
                 }
-                AppLogStore.add(
-                    this,
-                    "Paiement • Demande créée • ${payment.amount} ${payment.currency}."
-                )
-
                 runOnUiThread {
                     creatingPayment = false
-                    payButton.isEnabled = true
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (paymentPageResumed) openCheckout(payment.checkoutUrl)
                     syncPendingPlan()
-                    if (paymentPageResumed && !isFinishing && !isDestroyed) openCheckout(payment.checkoutUrl)
+                }
+                // Journal maintenance must never delay or invalidate a saved checkout.
+                runCatching {
+                    AppLogStore.add(this, "Paiement • Demande créée • $purchasePlanId • ${payment.amount} ${payment.currency}.")
                 }
             } catch (e: Exception) {
                 AppLogStore.add(this, "Paiement • Échec de création.")

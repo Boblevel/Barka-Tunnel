@@ -316,6 +316,7 @@ class BarkaBackendClient(context: Context) {
 
     private fun getObject(path: String, socksPort: Int? = null): JSONObject {
         if (socksPort != null) return TunnelControlTransport.request(BASE_URL + path, null, socksPort)
+        if (path == "/v1/pricing") return TunnelControlTransport.directCheckout(path, null)
         val connection = (URL(BASE_URL + path).openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = "GET"
@@ -397,6 +398,7 @@ class BarkaBackendClient(context: Context) {
                 throw BarkaBackendException(cleanMessage(message))
             }
         }
+        if (path in TunnelControlTransport.checkoutPosts) return TunnelControlTransport.directCheckout(path, payload)
         val connection = (URL(BASE_URL + path).openConnection() as HttpURLConnection)
         try {
             connection.requestMethod = "POST"

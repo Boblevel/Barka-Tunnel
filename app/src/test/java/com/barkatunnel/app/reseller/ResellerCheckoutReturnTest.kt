@@ -28,12 +28,16 @@ class CheckoutBackendShadow {
     companion object {
         val calls = Collections.synchronizedList(mutableListOf<String>())
         @Volatile var hold: java.util.concurrent.CountDownLatch? = null
+        @Volatile var accountGate: java.util.concurrent.CountDownLatch? = null
         var result = "failed"
     }
     @Implementation fun resellerPurchase(action: String, payload: JSONObject): JSONObject {
         calls.add(action)
         return when(action) {
-            "account" -> JSONObject()
+            "account" -> {
+                accountGate?.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                JSONObject()
+            }
             "start", "start-monthly" -> {
                 hold?.await(10, java.util.concurrent.TimeUnit.SECONDS)
                 JSONObject().put("payment_reference", "BTR-return-test").put("status", "pending")
@@ -98,6 +102,28 @@ class ResellerCheckoutReturnTest {
         } finally {
             gate.countDown()
             CheckoutBackendShadow.hold = null
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun slowAccountDoesNotDelayOrDuplicatePurchase() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        CheckoutBackendShadow.accountGate = gate
+        val controller = Robolectric.buildActivity(ResellerPurchaseActivity::class.java).create().start().resume()
+        val a = controller.get()
+        try {
+            val pay = a.findViewById<View>(R.id.resellerPay)
+            assertTrue(pay.isEnabled)
+            pay.performClick()
+            pay.performClick()
+            idle(a)
+            assertEquals(1, CheckoutBackendShadow.calls.count { it == "start-monthly" })
+            assertEquals("https://example.org/checkout", shadowOf(a).nextStartedActivity?.data?.toString())
+            assertNull(shadowOf(a).nextStartedActivity)
+            assertEquals("BTR-return-test", ResellerPurchaseStore.read(a).getString("reference"))
+        } finally {
+            gate.countDown()
+            CheckoutBackendShadow.accountGate = null
             controller.pause().stop().destroy()
         }
     }

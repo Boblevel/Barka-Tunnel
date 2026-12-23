@@ -33,6 +33,8 @@ class ResellerPurchaseActivity : AppCompatActivity() {
     private var months = 1
     private var account: JSONObject? = null
     private var busy = false
+    private var readingAccount = false
+    private var requestGeneration = 0L
     private var resumed = false
     private var pollingReference: String? = null
     private var recoveringRequest = false
@@ -160,10 +162,13 @@ class ResellerPurchaseActivity : AppCompatActivity() {
     private fun api(action:String,data:JSONObject):JSONObject = BarkaBackendClient(this).resellerPurchase(action,data)
     private fun request(action:()->JSONObject,done:(JSONObject)->Unit) {
         if(busy)return
+        val generation = ++requestGeneration
         busy=true; updateControls()
         Thread {
             val result=runCatching(action)
             runOnUiThread {
+                if (generation != requestGeneration) return@runOnUiThread
+                readingAccount = false
                 busy=false
                 pollingReference = null
                 recoveringRequest = false
@@ -195,6 +200,13 @@ class ResellerPurchaseActivity : AppCompatActivity() {
             }
             return
         }
+        // A read-only account refresh must neither delay a new order nor
+        // overwrite its receipt when the account response arrives late.
+        if (readingAccount) {
+            requestGeneration++
+            readingAccount = false
+            busy = false
+        }
         if (busy) {
             if (recoveringRequest && openWhenReady) resumeRecovery = true
             return
@@ -206,6 +218,7 @@ class ResellerPurchaseActivity : AppCompatActivity() {
             state.put("request_id",UUID.randomUUID().toString()).put("months",months).put("quota_limit",if (months == 1) 30 else 70).put("amount",displayedPrices.getValue("reseller_${months}m"))
             ResellerPurchaseStore.write(this,state)
         }
+        showStatus(getString(R.string.reseller_creating))
         request({ api(if (state.has("quota_limit")) "start-monthly" else "start",payload().put("request_id",state.getString("request_id")).put("months",state.getInt("months")).apply { if (state.has("quota_limit")) put("quota_limit",state.getInt("quota_limit")); if (state.has("amount")) put("expected_amount",state.getInt("amount")) }) }) {
             val reopen = resumed && (openWhenReady || resumeRecovery)
             resumeRecovery = false
@@ -246,8 +259,10 @@ class ResellerPurchaseActivity : AppCompatActivity() {
             startPurchase(openWhenReady = false);return
         }
         pollingReference = reference.takeIf { !cancel && it.isNotBlank() }
+        val accountPayload = if (reference.isBlank()) payload() else null
+        readingAccount = accountPayload != null
         request({
-            if (reference.isBlank()) api("account", payload())
+            if (accountPayload != null) api("account", accountPayload)
             else if (cancel) api("cancel", payload().put("payment_reference", reference))
             else api("status", payload().put("payment_reference", reference).put("expire_pending", true))
         }) { result ->
@@ -279,7 +294,8 @@ class ResellerPurchaseActivity : AppCompatActivity() {
             else { credentialsCard.visibility = View.GONE; state.remove("account") }
             ResellerPurchaseStore.write(this, state)
         }
-        if (result.has("amount") && state.optString("reference").isNotBlank()) {
+        if (result.has("amount") && state.optString("reference").isNotBlank() &&
+            (!state.has("amount") || state.optInt("amount") != result.getInt("amount"))) {
             state.put("amount", result.getInt("amount")); ResellerPurchaseStore.write(this,state)
         }
         val paymentState=result.optString("status")
@@ -316,7 +332,7 @@ class ResellerPurchaseActivity : AppCompatActivity() {
         updateControls()
     }
     private fun updateControls() {
-        val editable = !busy && state.optString("reference").isBlank() && state.optString("request_id").isBlank()
+        val editable = (!busy || readingAccount) && state.optString("reference").isBlank() && state.optString("request_id").isBlank()
         pay.isEnabled = !openingCheckout && (!busy || pollingReference != null || recoveringRequest)
         findViewById<View>(R.id.changePendingOffer).apply {
             visibility = if (state.optString("reference").isNotBlank()) View.VISIBLE else View.GONE
@@ -326,7 +342,7 @@ class ResellerPurchaseActivity : AppCompatActivity() {
         renderPrices()
     }
     private fun renderPrices() {
-        if (busy || !::plans.isInitialized || isDestroyed) return
+        if ((busy && !readingAccount) || !::plans.isInitialized || isDestroyed) return
         val enabled = PricingStore.read(this).resellerPaymentsEnabled || state.optString("request_id").isNotBlank() ||
             state.optString("reference").isNotBlank()
         pay.isEnabled = !openingCheckout && enabled

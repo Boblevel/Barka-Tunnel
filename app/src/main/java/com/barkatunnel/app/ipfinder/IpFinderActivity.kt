@@ -142,6 +142,7 @@ class IpFinderActivity : AppCompatActivity() {
                     R.color.barka_text_secondary
                 )
             } else {
+                foundVibration.press(scanButton)
                 startSearch()
             }
         }
@@ -294,9 +295,9 @@ class IpFinderActivity : AppCompatActivity() {
         )
     }
 
-    private fun refreshNetworkState() = refreshNetworkState(explicitMatch = false)
+    private fun refreshNetworkState() = refreshNetworkState(pressAlreadyFelt = false)
 
-    private fun refreshNetworkState(explicitMatch: Boolean) {
+    private fun refreshNetworkState(pressAlreadyFelt: Boolean) {
         if (!::wifiWarning.isInitialized) return
         val wifiActive = isWifiActive()
         wifiWarning.setText(
@@ -335,7 +336,7 @@ class IpFinderActivity : AppCompatActivity() {
         // The service owns automatic search alerts. Cover manual network changes
         // without replaying a success on initial display or subsequent refreshes.
         if (compatible && !wifiActive && !searching && !IpSearchService.active &&
-            foreground?.get() === this && (explicitMatch || (newAddress && !foundStillCurrent))) {
+            foreground?.get() === this && !pressAlreadyFelt && newAddress && !foundStillCurrent) {
             vibrateOnce()
         }
         statusText.text = when {
@@ -370,7 +371,7 @@ class IpFinderActivity : AppCompatActivity() {
         }
 
         val current = currentVisibleIpv4()
-        if (current != null && matchesSearchPattern(current)) { refreshNetworkState(explicitMatch = true); return }
+        if (current != null && matchesSearchPattern(current)) { refreshNetworkState(pressAlreadyFelt = true); return }
         if (!BarkaAssistantService.isSelected(this)) {
             Toast.makeText(
                 this,

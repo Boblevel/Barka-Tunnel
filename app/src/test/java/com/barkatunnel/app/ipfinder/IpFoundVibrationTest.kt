@@ -62,9 +62,30 @@ class IpFoundVibrationTest {
         }
         assertTrue(IpFoundVibration(app).request(true, view))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
-        assertEquals(0, calls)
+        assertEquals(1, calls)
         assertEquals(listOf(VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)),
             RecordingSystemVibrator.getRequestedEffects())
+    }
+
+    @Test fun searchPressAndFoundUseIdenticalFeedback() {
+        val app = RuntimeEnvironment.getApplication()
+        shadowOf(app.getSystemService(Vibrator::class.java)).setHasVibrator(true)
+        val touches = mutableListOf<Int>()
+        val button = object : View(app) {
+            override fun isShown() = true
+            override fun performHapticFeedback(kind: Int, flags: Int): Boolean {
+                touches.add(kind)
+                return true
+            }
+        }
+        val alert = IpFoundVibration(app)
+        val click = VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+        assertTrue(alert.press(button))
+        assertEquals(listOf(click), RecordingSystemVibrator.getRequestedEffects())
+        assertTrue(alert.request(true, button))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertEquals(listOf(click, click), RecordingSystemVibrator.getRequestedEffects())
+        assertEquals(List(2) { HapticFeedbackConstants.VIRTUAL_KEY }, touches)
     }
 
     @Test fun visibleViewFallsBackToTouchFeedbackWithoutMotor() {

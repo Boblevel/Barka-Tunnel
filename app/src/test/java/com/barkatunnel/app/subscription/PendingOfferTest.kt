@@ -23,8 +23,13 @@ class PendingOfferBackend {
 
     companion object {
         @Volatile var hold: java.util.concurrent.CountDownLatch? = null
+        val starts = java.util.concurrent.atomic.AtomicInteger()
         @Volatile var status = "pending"
         val checks = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Boolean>>())
+    }
+    @Implementation fun startPayment(planId: String, expectedAmount: Int?): com.barkatunnel.app.backend.BackendPaymentStart {
+        starts.incrementAndGet()
+        return com.barkatunnel.app.backend.BackendPaymentStart("https://example.org/pay", "BARKA-single", requireNotNull(expectedAmount), "XOF")
     }
     @Implementation fun checkPaymentStatus(reference: String, cancelPending: Boolean): BackendPaymentStatus {
         checks.add(reference to cancelPending)
@@ -45,6 +50,26 @@ class PendingOfferTest {
         }
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse(field.getBoolean(activity))
+    }
+
+    @Test fun doubleTapSavesOneOrderAndOpensOneCheckout() {
+        PendingOfferBackend.starts.set(0)
+        val controller = Robolectric.buildActivity(SubscriptionActivity::class.java).setup()
+        val activity = controller.get()
+        try {
+            val pay = activity.findViewById<android.view.View>(R.id.payButton)
+            pay.performClick()
+            pay.performClick()
+            val end = System.nanoTime() + 5_000_000_000L
+            while (shadowOf(activity).peekNextStartedActivity() == null && System.nanoTime() < end) {
+                shadowOf(Looper.getMainLooper()).idle()
+                Thread.sleep(10)
+            }
+            assertEquals("https://example.org/pay", shadowOf(activity).nextStartedActivity?.data?.toString())
+            assertEquals(1, PendingOfferBackend.starts.get())
+            assertEquals("BARKA-single", PendingPaymentStore.reference(activity))
+            assertNull(shadowOf(activity).nextStartedActivity)
+        } finally { controller.pause().stop().destroy() }
     }
 
     @Test fun oneClickDuringAutomaticCheckResumesOnlyTheExistingPayment() = tapDuringCheck("pending")
