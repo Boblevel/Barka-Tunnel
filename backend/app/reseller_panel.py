@@ -8,12 +8,39 @@ RESELLER_PANEL_HTML = r"""<!doctype html>
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0f172a">
   <title>Barka Tunnel — Revendeur</title>
+<link rel="manifest" href="/reseller/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/reseller/icon-192.png">
+<script>
+(()=>{
+ let promptEvent;
+ const standalone=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+ window.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();promptEvent=event;
+  const hint=document.getElementById('installHint');if(hint)hint.hidden=true;
+ });
+ window.addEventListener('appinstalled',()=>{
+  promptEvent=null;document.getElementById('installPanel').hidden=true;
+ });
+ window.addEventListener('DOMContentLoaded',()=>{
+  const box=document.getElementById('installPanel'),btn=document.getElementById('installButton'),hint=document.getElementById('installHint');
+  if(!window.isSecureContext||standalone())return;
+  box.hidden=false;
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('/reseller/sw.js',{scope:'/reseller'}).catch(()=>{});
+  btn.onclick=async()=>{
+   if(!promptEvent){hint.hidden=!hint.hidden;return}
+   const current=promptEvent;promptEvent=null;btn.disabled=true;
+   try{await current.prompt();if((await current.userChoice).outcome==='accepted')box.hidden=true}
+   catch{hint.hidden=false}finally{btn.disabled=false}
+  };
+ });
+})();
+</script>
   <style>
     :root{--blue:#126ee8;--blue2:#0b60d1;--navy:#0f172a;--navy2:#182235;--muted:#667085;--line:#e2e8f0;--bg:#f4f7fb;--surface:#fff;--bad:#dc2626;--ok:#16a34a;--warn:#d97706;--shadow:0 12px 35px rgba(15,23,42,.08)}
     *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--navy)}button,input,select{font:inherit}.hidden{display:none!important}.mobile-only{display:none}.desktop-only{display:inline-flex}
     .login-page{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(circle at top right,#dbeafe 0,transparent 35%),linear-gradient(135deg,#f8fbff,#eef4ff)}.login-card{width:min(450px,100%);background:#fff;border:1px solid var(--line);border-radius:28px;padding:28px;box-shadow:0 24px 70px rgba(15,23,42,.12)}
     .brand-lockup{display:flex;align-items:center;gap:13px;margin-bottom:24px}.brand-mark{width:48px;height:48px;border-radius:16px;display:grid;place-items:center;background:#fff;box-shadow:0 10px 24px rgba(18,110,232,.18);border:1px solid #dbeafe;overflow:hidden}.brand-mark svg{width:88%;height:88%;display:block}.brand-lockup h1{font-size:21px;margin:0}.brand-lockup p{margin:3px 0 0;color:var(--muted);font-size:13px}
-    .app-shell{min-height:100vh;display:grid;grid-template-columns:255px minmax(0,1fr)}.sidebar{position:sticky;top:0;height:100vh;background:linear-gradient(180deg,#0d1729,#111d31);color:#fff;padding:18px 14px;display:flex;flex-direction:column;z-index:30}.side-brand{display:flex;align-items:center;gap:11px;padding:8px 8px 20px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:14px}.side-brand .brand-mark{width:40px;height:40px;border-radius:13px}.side-brand strong{display:block}.side-brand span{display:block;color:#9fb0c9;font-size:11px;margin-top:2px}.nav-label{color:#72839f;font-size:10px;font-weight:800;letter-spacing:.12em;padding:11px 10px 7px;text-transform:uppercase}.nav{display:grid;gap:5px}.nav button{width:100%;display:flex;align-items:center;gap:11px;border:0;background:transparent;color:#b9c5d7;padding:11px 12px;border-radius:12px;text-align:left;font-weight:750;cursor:pointer}.nav button:hover{background:rgba(255,255,255,.07);color:#fff}.nav button.active{background:linear-gradient(90deg,rgba(18,110,232,.28),rgba(18,110,232,.12));color:#fff;box-shadow:inset 3px 0 0 #4da0ff}.nav-icon{width:24px;text-align:center;font-size:16px}.side-footer{margin-top:auto;padding:12px 8px;border-top:1px solid rgba(255,255,255,.08)}.side-footer .small{color:#7f91ac}
+    .app-shell{min-height:100vh;display:grid;grid-template-columns:255px minmax(0,1fr)}.sidebar{position:sticky;top:0;height:100vh;height:100dvh;overflow-y:auto;background:linear-gradient(180deg,#0d1729,#111d31);color:#fff;padding:18px 14px;display:flex;flex-direction:column;z-index:30}.side-brand{display:flex;align-items:center;gap:11px;padding:8px 8px 20px;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:14px}.side-brand .brand-mark{width:40px;height:40px;border-radius:13px}.side-brand strong{display:block}.side-brand span{display:block;color:#9fb0c9;font-size:11px;margin-top:2px}.nav-label{color:#72839f;font-size:10px;font-weight:800;letter-spacing:.12em;padding:11px 10px 7px;text-transform:uppercase}.nav{display:grid;gap:5px}.nav button{width:100%;display:flex;align-items:center;gap:11px;border:0;background:transparent;color:#b9c5d7;padding:11px 12px;border-radius:12px;text-align:left;font-weight:750;cursor:pointer}.nav button:hover{background:rgba(255,255,255,.07);color:#fff}.nav button.active{background:linear-gradient(90deg,rgba(18,110,232,.28),rgba(18,110,232,.12));color:#fff;box-shadow:inset 3px 0 0 #4da0ff}.nav-icon{width:24px;text-align:center;font-size:16px}.side-footer{margin-top:auto;padding:12px 8px;border-top:1px solid rgba(255,255,255,.08)}.side-footer .small{color:#7f91ac}
     .main{min-width:0}.topbar{height:72px;position:sticky;top:0;z-index:20;background:rgba(244,247,251,.92);backdrop-filter:blur(16px);border-bottom:1px solid rgba(226,232,240,.85);display:flex;align-items:center;justify-content:space-between;padding:0 28px;gap:12px}.topbar-main{display:flex;align-items:center;gap:10px;min-width:0;flex:1}.topbar-copy{min-width:0}.topbar h2{font-size:19px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.topbar p{font-size:12px;color:var(--muted);margin:2px 0 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.top-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}.content{padding:24px 28px 40px;max-width:1440px;margin:auto}.page{display:none}.page.active{display:block}.page-head{display:flex;justify-content:space-between;gap:18px;align-items:flex-start;margin-bottom:18px}.page-head h1{font-size:25px;margin:0 0 5px}.page-head p{color:var(--muted);margin:0;font-size:13px}
     .card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:20px;margin-bottom:18px;box-shadow:var(--shadow)}.title{font-weight:850;font-size:18px;margin-bottom:12px;color:var(--blue2)}.small{font-size:11px;color:var(--muted)}.section-note{color:var(--muted);font-size:12px;margin:-5px 0 14px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}.stat{border:1px solid var(--line);border-radius:17px;padding:16px;background:#fbfdff;min-width:0}.stat b{display:block;font-size:26px;line-height:1;color:var(--navy);margin-bottom:8px}.stat span{font-size:12px;color:var(--muted);font-weight:700}.stat.expired-stat{background:#fff1f2;border-color:#fecdd3}.stat.expired-stat b,.stat.expired-stat span{color:#b91c1c}.two-col{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(280px,.75fr);gap:18px}.quick-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.quick{border:1px solid var(--line);border-radius:16px;padding:15px;background:#fbfdff}.quick b{display:block;margin-bottom:4px}.quick span{display:block;font-size:12px;color:var(--muted);min-height:34px}.quick button{margin-top:12px;width:100%}
     label{display:block;font-size:12px;font-weight:750;margin:10px 0 6px;color:#344054}input,select{width:100%;border:1px solid #cfd7e6;border-radius:12px;padding:11px 12px;background:#fff;color:#111827;outline:none;transition:.18s}input:focus,select:focus{border-color:#69a7f5;box-shadow:0 0 0 4px rgba(18,110,232,.09)}button{border:0;border-radius:12px;padding:11px 14px;background:var(--blue);color:#fff;font-weight:800;font-size:13px;cursor:pointer;transition:.18s}button:hover{filter:brightness(.98);transform:translateY(-1px)}button.secondary{background:#eef4ff;color:#0b60d1}button.ghost{background:#fff;color:#344054;border:1px solid var(--line)}button.danger{background:#fff1f2;color:#be123c;border:1px solid #fecdd3}.icon-btn{width:40px;height:40px;padding:0;display:grid;place-items:center}.row{display:flex;gap:10px;align-items:center}.row>*{flex:1}.status{font-size:13px;margin:10px 0;padding:11px 12px;border-radius:12px;background:#f2f4f7}.ok{color:var(--ok)}.bad{color:var(--bad)}.result{margin-top:14px;padding:14px;border:1px solid #86efac;background:#f0fdf4;border-radius:14px}.code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-weight:850;letter-spacing:.3px;overflow-wrap:anywhere}.code-row{border-top:1px solid #eef1f6;padding:11px 0}.code-row.expired{background:#fff1f2;border:1px solid #fecdd3;border-radius:14px;margin:8px 0;padding:11px}.expired-label{color:#b91c1c;font-weight:900}.code-actions{display:flex;gap:7px;justify-content:flex-end;flex:0 0 auto}.code-actions button{flex:0 0 auto;padding:8px 10px}.filterbar{display:flex;gap:10px;align-items:center;margin:12px 0}.filterbar input{flex:1}.filterbar select{max-width:200px}.account-card{display:flex;align-items:center;justify-content:space-between;gap:18px}.account-name{font-size:21px;font-weight:850}.account-expiry{background:#eef4ff;color:#0b60d1;border-radius:14px;padding:12px 14px;text-align:right}.account-expiry b{display:block;font-size:13px}.account-expiry span{font-size:12px}.overlay{display:none}
@@ -47,7 +74,10 @@ RESELLER_PANEL_HTML = r"""<!doctype html>
       </nav>
       <div class="nav-label">Compte</div>
       <nav class="nav"><button onclick="refreshAll()"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 13 3M18 18A8 8 0 0 1 5 15"/></svg></span>Actualiser les données</button></nav>
-      <div class="side-footer"><button class="ghost" style="width:100%" onclick="logout()">Se déconnecter</button><div class="small" style="margin-top:10px;text-align:center">Permissions revendeur limitées</div></div>
+      <div class="side-footer"><div id="installPanel" hidden style="margin-bottom:8px">
+<button id="installButton" type="button" style="width:100%;background:#126ee8;color:#fff">Installer le panel</button>
+<p id="installHint" hidden role="status" style="color:white;line-height:1.45;font-size:13px">Dans Chrome, ouvrez ⋮ puis « Ajouter à l’écran d’accueil » ou « Installer l’application ». Sur iPhone, utilisez Partager puis « Sur l’écran d’accueil ».</p>
+</div><button class="ghost" style="width:100%" onclick="logout()">Se déconnecter</button><div class="small" style="margin-top:10px;text-align:center">Permissions revendeur limitées</div></div>
     </aside>
     <div class="overlay" onclick="toggleMenu(false)"></div>
 
@@ -57,7 +87,7 @@ RESELLER_PANEL_HTML = r"""<!doctype html>
         <section class="page active" data-page="dashboard">
 
           <section class="card account-card"><div><div class="small">COMPTE REVENDEUR</div><div class="account-name" id="accountName">—</div></div><div class="account-expiry"><b>EXPIRATION DU PANEL REVENDEUR</b><span id="accountExpiry">—</span></div></section>
-          <div id="stats" class="grid"><div class="stat"><b>—</b><span>Chargement…</span></div></div>
+          <div class="small" id="syncState" role="status"></div><div id="stats" class="grid"><div class="stat"><b>—</b><span>Chargement…</span></div></div>
           <div style="height:18px"></div>
           <section class="card"><div class="title">ACTIONS RAPIDES</div><div class="quick-grid"><div class="quick"><b>ABONNEMENTS</b><span>Créer un code individuel selon la durée choisie.</span><button onclick="showPage('subscription')">GÉNÉRER</button></div><div class="quick"><b>ESSAI GRATUITS</b><span>Créer un test individuel de 2, 3 ou 6 heures.</span><button onclick="showPage('test')">CRÉER UN TEST</button></div><div class="quick"><b>CONSULTER MES CODES</b><span>Rechercher, filtrer et supprimer uniquement vos propres codes.</span><button class="secondary" onclick="showPage('codes')">VOIR MES CODES</button></div></div></section>
           <section class="card"><button class="danger" onclick="resetStats()">RÉINITIALISER LES STATISTIQUES</button><div id="statsResetInfo" class="small"></div></section>
@@ -87,11 +117,17 @@ function creationDate(v){if(!v)return '—';const d=new Date(v);if(Number.isNaN(
 
 const IS_RESELLER=true;
 
-let codeGeneration=0, accountGeneration=0, loadingCodes=false;
-async function loadAllCodes(path,current){
+let codeGeneration=0, accountGeneration=0, loadingCodes=false, lastOverview=0;
+function syncReseller(page,force=false){
+ if(!TOKEN||document.hidden||loadingCodes||generationBusy)return;
+ if(page==='dashboard'||page==='codes'){
+  if(force||Date.now()-lastOverview>5000)void loadCodesAndStats(true);
+ }else if(force||Date.now()-lastOverview>3000)void refreshQuota();
+}
+async function loadAllCodes(path,current,first){
  const rows=[];
  for(let offset=0;current();offset+=200){
-  const page=await api(path+'?limit=200&offset='+offset);
+  const page=offset===0&&first?first:await api(path+'?limit=200&offset='+offset);
   if(!current())return;
   rows.push(...page);
   const complete=page.length<200;
@@ -138,21 +174,25 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const formatDate=v=>{if(!v)return '—';const d=new Date(v);return Number.isNaN(d.getTime())?'—':d.toLocaleString('fr-FR')};
 const planLabel=v=>v==='24h'?'24 HEURES':v==='1w'?'1 SEMAINE':v==='2w'?'2 SEMAINES':v==='1m'?'1 MOIS':v==='test_2h'?'TEST 2 H':v==='test_3h'?'TEST 3 H':v==='test_6h'?'TEST 6 H':v;
 const statusLabel=v=>v==='issued'?'Disponible':v==='redeemed'?'Actif / utilisé':v==='expired'?'EXPIRÉ':v==='revoked'?'GELÉ':v==='frozen'?'GELÉ — PANEL EXPIRÉ':v;
-async function api(path,opt={}){const headers={'Accept':'application/json',...(opt.headers||{})};if(TOKEN)headers.Authorization='Bearer '+TOKEN;if(opt.body)headers['Content-Type']='application/json';const r=await fetch(path,{...opt,headers,cache:'no-store'});let d={};try{d=await r.json()}catch{}if(!r.ok){const e=new Error(d.detail||('Erreur HTTP '+r.status));e.status=r.status;throw e}return d}
+async function api(path,opt={}){const headers={'Accept':'application/json',...(opt.headers||{})};if(TOKEN)headers.Authorization='Bearer '+TOKEN;if(opt.body)headers['Content-Type']='application/json';const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+ let r,d={};
+ try{
+  r=await fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});
+  if(r.status!==204)try{d=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}
+ }catch(err){
+  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');
+  throw err;
+ }finally{clearTimeout(timer)}
+ if(!r.ok){const e=new Error(d.detail||('Erreur HTTP '+r.status));e.status=r.status;throw e}return d}
 function toggleMenu(force){const app=$('app');if(!app)return;const next=typeof force==='boolean'?force:!app.classList.contains('menu-open');app.classList.toggle('menu-open',next)}
-function showPage(name,btn){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const meta=pageMeta[name]||pageMeta.dashboard;$('topTitle').textContent=meta[0];$('topSubtitle').textContent=meta[1];toggleMenu(false);window.scrollTo({top:0,behavior:'smooth'})}
+function showPage(name,btn){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const meta=pageMeta[name]||pageMeta.dashboard;$('topTitle').textContent=meta[0];$('topSubtitle').textContent=meta[1];toggleMenu(false);syncReseller(name);window.scrollTo({top:0,behavior:'instant'})}
 function showLoggedIn(on){$('loginCard').classList.toggle('hidden',on);$('app').classList.toggle('hidden',!on)}
 async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);const username=$('username').value.trim(),password=$('password').value;if(!username||!password)return;loginBusy=true;$('loginStatus').innerHTML='<div class="status">Connexion…</div>';try{const d=await api('/v1/reseller/login',{method:'POST',body:JSON.stringify({username,password})});lastQuota=null;TOKEN=d.token;sessionStorage.setItem('barka_reseller_token',TOKEN);$('password').value='';$('loginStatus').innerHTML='';showLoggedIn(true);await refreshAll(d.account)}catch(e){$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}finally{loginBusy=false}}
-async function logout(){++codeGeneration;++accountGeneration;++quotaGeneration;loadingCodes=quotaPending=false;latestCodes=[];renderCodes();renderRecentCodes();clearPanelView();try{if(TOKEN)await api('/v1/reseller/logout',{method:'POST'})}catch{}TOKEN='';sessionStorage.removeItem('barka_reseller_token');showLoggedIn(false);toggleMenu(false)}
+async function logout(){lastOverview=0;++codeGeneration;++accountGeneration;++quotaGeneration;loadingCodes=quotaPending=false;latestCodes=[];renderCodes();renderRecentCodes();clearPanelView();try{if(TOKEN)await api('/v1/reseller/logout',{method:'POST'})}catch{}TOKEN='';sessionStorage.removeItem('barka_reseller_token');showLoggedIn(false);toggleMenu(false)}
 async function refreshAll(loginAccount){
- const token=TOKEN, id=++accountGeneration;
- if(loginAccount?.username && loginAccount.expires_at){
-  renderAccount(loginAccount);
-  return loadCodesAndStats();
- }
- return Promise.all([loadCodesAndStats(),api('/v1/reseller/account').then(data=>{
-  if(token===TOKEN&&id===accountGeneration)renderAccount(data)
- }).catch(e=>{if(token===TOKEN&&id===accountGeneration&&e.status!==401)alert(e.message)})])
+ if(loginAccount?.username&&loginAccount.expires_at)renderAccount(loginAccount);
+ if(!loadingCodes)return loadCodesAndStats();
 }
 function renderAccount(account){
  for(const option of $('plan').options)option.textContent=planLabel(option.value);
@@ -162,20 +202,28 @@ function renderStats(stats){if(stats.quota)renderQuota(stats.quota);$('statsRese
 function codeRow(c){const expired=c.status==='expired';return '<div class="code-row '+(expired?'expired':c.status==='redeemed'?'in-use':'')+'"><div class="row mobile-stack"><div><div class="code">'+esc(c.code)+'</div><div class="small">'+esc(planLabel(c.plan_id))+' • <span class="'+(expired?'expired-label':'')+'">'+esc(statusLabel(c.status))+'</span></div><div class="small">Créé : '+creationDate(c.created_at)+' • Expire : '+formatDate(c.expires_at)+'</div></div><div class="code-actions">'+(c.status==='issued'||c.status==='redeemed'||c.status==='revoked'?'<button class="secondary" onclick="setCodeFrozen(\''+c.code+'\','+(c.status!=='revoked')+')">'+(c.status==='revoked'?'RÉACTIVER':'GELER')+'</button>':'')+'<button class="danger" onclick="deleteCode(\''+c.code+'\')">SUPPRIMER</button></div></div></div>'}
 function renderRecentCodes(){$('recentCodes').innerHTML=latestCodes.length?latestCodes.slice(0,5).map(codeRow).join(''):'<div class="status">Aucun code généré.</div>'}
 function renderCodes(){const q=($('codeSearch')?.value||'').trim().toLowerCase();const selected=$('codeStatus')?.value||'';const filtered=!!(q||selected);$('codeDeleteFiltered').classList.toggle('hidden',!filtered);$('codeDeleteInfo').classList.toggle('hidden',!filtered);const list=latestCodes.filter(c=>codeMatches(c,q,selected));$('codeCount').textContent=list.length+' code'+(list.length>1?'s':'')+' affiché'+(list.length>1?'s':'');$('codes').innerHTML=list.length?list.map(codeRow).join(''):'<div class="status">Aucun code correspondant.</div>'}
-async function loadCodesAndStats(){
+async function loadCodesAndStats(quiet=false){
  if(!TOKEN)return;
- const token=TOKEN, id=++codeGeneration;
+ const token=TOKEN,id=++codeGeneration;
  const current=()=>TOKEN===token&&codeGeneration===id;
  loadingCodes=true;
- void refreshQuota(true);
+ const quotaRead=++quotaGeneration;quotaPending=true;
  try{
-  await Promise.all([loadAllCodes('/v1/reseller/codes',current),
-   api('/v1/reseller/stats').then(data=>{if(current())renderStats(data)})])
+  const data=await api('/v1/reseller/overview');
+  if(!current())return;
+  if(!Array.isArray(data.codes)||!data.account||!data.stats||!data.quota)throw Error('Réponse du panel incomplète.');
+  renderAccount(data.account);renderStats(data.stats);
+  if(quotaRead===quotaGeneration)renderQuota(data.quota);
+  await loadAllCodes('/v1/reseller/codes',current,data.codes);
+  if(current()){
+   lastOverview=Date.now();
+   $('syncState').textContent='À jour à '+new Date().toLocaleTimeString('fr-FR');
+  }
  }catch(e){
   if(!current())return;
   if(e.status===401){await logout();$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}
-  else alert(e.message)
- }finally{if(id===codeGeneration)loadingCodes=false}
+  else { $('syncState').textContent='Actualisation impossible. Réessayez.';if(!quiet)alert(e.message) }
+ }finally{if(id===codeGeneration)loadingCodes=false;if(quotaRead===quotaGeneration)quotaPending=false}
 }
 function showResult(targetId,label,code){const target=$(targetId);target.classList.remove('hidden');target.className='result';target.dataset.code=code;target.innerHTML='<div class="title">'+esc(label)+'</div><div class="code">'+esc(code)+'</div><div style="height:9px"></div><button class="secondary" onclick="copyText(\''+code+'\')">COPIER LE CODE</button>'}
 async function copyText(text){try{await navigator.clipboard.writeText(text)}catch{const t=document.createElement('textarea');t.value=text;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove()}}
@@ -197,8 +245,9 @@ async function generateCode(kind,payload){if(generationBusy)return;generationBus
 async function generateSubscription(){await generateCode('subscription',{plan_id:$('plan').value})}
 async function generateTest(){await generateCode('test',{duration_hours:Number($('testHours').value)})}
 setInterval(refreshQuota,5000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)void refreshQuota(true)});
-document.defaultView?.addEventListener('pageshow',e=>{if(e.persisted)void refreshQuota(true)});
+function resumeReseller(){syncReseller(document.querySelector('.page.active')?.dataset.page,true)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)resumeReseller()});
+document.defaultView?.addEventListener('pageshow',e=>{if(e.persisted)resumeReseller()});
 const codeStateBusy=new Set();
 async function setCodeFrozen(code,frozen){
   if(codeStateBusy.has(code))return;
@@ -210,7 +259,11 @@ async function setCodeFrozen(code,frozen){
 }
 async function deleteCode(code){if(!confirm('Supprimer ce code ? S’il est déjà utilisé, son temps restant sera retiré.'))return;try{const d=await api('/v1/reseller/codes/delete',{method:'POST',body:JSON.stringify({code})});if(!d.success)throw new Error(d.message);['subscriptionResult','testResult'].forEach(id=>{const el=$(id);if((el.dataset.code||'')===code){el.classList.add('hidden');el.dataset.code=''}});await loadCodesAndStats()}catch(e){alert(e.message)}}
 async function restore(){if(!TOKEN)return;showLoggedIn(true);restorePanelView();await refreshAll()}
-setInterval(()=>{if(TOKEN&&!document.hidden&&!loadingCodes)loadCodesAndStats().catch(()=>{})},60000);
+setInterval(()=>{
+ if(!TOKEN||document.hidden||loadingCodes||Date.now()-lastOverview<20000)return;
+ const page=document.querySelector('.page.active')?.dataset.page;
+ if(page==='dashboard'||page==='codes')syncReseller(page,true);
+},25000);
 restore();
 
 // Submit after typing settles, once per edited value; cap automatic attempts.

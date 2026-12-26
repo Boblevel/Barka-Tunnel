@@ -6,6 +6,33 @@ ADMIN_PANEL_HTML = r"""<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Barka Tunnel Admin</title>
+<link rel="manifest" href="/admin/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/admin/icon-192.png">
+<script>
+(()=>{
+ let promptEvent;
+ const standalone=()=>window.matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+ window.addEventListener('beforeinstallprompt',event=>{
+  event.preventDefault();promptEvent=event;
+  const hint=document.getElementById('installHint');if(hint)hint.hidden=true;
+ });
+ window.addEventListener('appinstalled',()=>{
+  promptEvent=null;document.getElementById('installPanel').hidden=true;
+ });
+ window.addEventListener('DOMContentLoaded',()=>{
+  const box=document.getElementById('installPanel'),btn=document.getElementById('installButton'),hint=document.getElementById('installHint');
+  if(!window.isSecureContext||standalone())return;
+  box.hidden=false;
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('/admin/sw.js',{scope:'/admin'}).catch(()=>{});
+  btn.onclick=async()=>{
+   if(!promptEvent){hint.hidden=!hint.hidden;return}
+   const current=promptEvent;promptEvent=null;btn.disabled=true;
+   try{await current.prompt();if((await current.userChoice).outcome==='accepted')box.hidden=true}
+   catch{hint.hidden=false}finally{btn.disabled=false}
+  };
+ });
+})();
+</script>
 <style>
 :root{--blue:#126ee8;--blue-2:#0b60d1;--navy:#0f172a;--navy-2:#182235;--muted:#667085;--line:#e2e8f0;--bg:#f4f7fb;--surface:#fff;--ok:#16a34a;--bad:#dc2626;--warn:#d97706;--shadow:0 12px 35px rgba(15,23,42,.08)}
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--navy)}button,input,select,textarea{font:inherit}
@@ -122,7 +149,10 @@ button:disabled{cursor:not-allowed;transform:none}
 <div id="loginCard" class="login-page"><section class="login-card"><div class="brand-lockup"><div class="brand-mark"><svg viewBox="0 0 72 72" role="img" aria-label="Logo Barka Tunnel"><path d="M62 9C47 0 24 2 11 16C-1 29 1 50 15 62C29 74 51 70 63 56" fill="none" stroke="#126ee8" stroke-width="5" stroke-linecap="round"/><path d="M22 16V58M22 16H40C51 16 57 22 57 30C57 36 52 40 47 41C54 42 59 47 59 54C59 63 51 67 40 67H22" fill="none" stroke="#111827" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><h1>Barka Tunnel Admin</h1><p>Console de gestion sécurisée</p></div></div><div class="title">Connexion administrateur</div><label>Mot de passe administrateur</label><input id="adminToken" type="password" autocomplete="current-password" placeholder="Mot de passe"><div style="height:10px"></div><button style="width:100%" onclick="login()">OUVRIR LE PANEL</button><div id="loginStatus" class="status">Le mot de passe reste seulement dans cette session du navigateur.</div></section></div>
 <div id="app" class="app-shell hidden">
 <div class="overlay" onclick="toggleMenu(false)"></div>
-<aside class="sidebar"><div class="side-brand"><div class="brand-mark"><svg viewBox="0 0 72 72" role="img" aria-label="Logo Barka Tunnel"><path d="M62 9C47 0 24 2 11 16C-1 29 1 50 15 62C29 74 51 70 63 56" fill="none" stroke="#126ee8" stroke-width="5" stroke-linecap="round"/><path d="M22 16V58M22 16H40C51 16 57 22 57 30C57 36 52 40 47 41C54 42 59 47 59 54C59 63 51 67 40 67H22" fill="none" stroke="#111827" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><strong>Barka Tunnel</strong><span>Administration</span></div></div><div class="nav-label">Navigation</div><nav class="nav"><button class="active" data-page="dashboard" onclick="showPage('dashboard',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>Tableau de bord</button><button data-page="subscriptions" onclick="showPage('subscriptions',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 9h20M6 15h4"/></svg></span>Abonnements</button><button data-page="codes" onclick="showPage('codes',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8H7.5A2.5 2.5 0 1 1 10 5.5L12 8Zm0 0h4.5A2.5 2.5 0 1 0 14 5.5L12 8Z"/></svg></span>Codes Redeem</button><button data-page="resellers" onclick="showPage('resellers',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 13a5 5 0 0 1 3 5v3"/></svg></span>Sous-panels</button><button data-page="pricing" onclick="showPage('pricing',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13 11 22 2 13V3h10l8 8a1.5 1.5 0 0 1 0 2Z"/><circle cx="7" cy="8" r="1.5"/></svg></span>Gestion des tarifs</button><button data-page="vpn" onclick="showPage('vpn',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></svg></span>Services VPN</button><button data-page="suggestions" onclick="showPage('suggestions',this)"><span class="nav-icon" style="color:#60a5fa">💬</span>Suggestions<span id="suggestionBadge" class="suggestion-badge" hidden aria-live="polite"></span></button><button data-page="update" onclick="showPage('update',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg></span>Mise à jour APK</button></nav><div class="nav-label">Outils</div><nav class="nav"><button onclick="window.open('/docs','_blank')"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-14-2 18"/></svg></span>API / Documentation</button><button onclick="refreshPage()"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 13 3M18 18A8 8 0 0 1 5 15"/></svg></span>Actualiser les données</button></nav><div class="side-footer"><button class="ghost" style="width:100%" onclick="logout()">Se déconnecter</button><div class="small" style="margin-top:10px;text-align:center">Barka Tunnel Admin</div></div></aside>
+<aside class="sidebar"><div class="side-brand"><div class="brand-mark"><svg viewBox="0 0 72 72" role="img" aria-label="Logo Barka Tunnel"><path d="M62 9C47 0 24 2 11 16C-1 29 1 50 15 62C29 74 51 70 63 56" fill="none" stroke="#126ee8" stroke-width="5" stroke-linecap="round"/><path d="M22 16V58M22 16H40C51 16 57 22 57 30C57 36 52 40 47 41C54 42 59 47 59 54C59 63 51 67 40 67H22" fill="none" stroke="#111827" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><strong>Barka Tunnel</strong><span>Administration</span></div></div><div class="nav-label">Navigation</div><nav class="nav"><button class="active" data-page="dashboard" onclick="showPage('dashboard',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>Tableau de bord</button><button data-page="subscriptions" onclick="showPage('subscriptions',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M2 9h20M6 15h4"/></svg></span>Abonnements</button><button data-page="codes" onclick="showPage('codes',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="M3 8h18v4H3zM5 12v9h14v-9M12 8v13M12 8H7.5A2.5 2.5 0 1 1 10 5.5L12 8Zm0 0h4.5A2.5 2.5 0 1 0 14 5.5L12 8Z"/></svg></span>Codes Redeem</button><button data-page="resellers" onclick="showPage('resellers',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6M18 13a5 5 0 0 1 3 5v3"/></svg></span>Sous-panels</button><button data-page="pricing" onclick="showPage('pricing',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13 11 22 2 13V3h10l8 8a1.5 1.5 0 0 1 0 2Z"/><circle cx="7" cy="8" r="1.5"/></svg></span>Gestion des tarifs</button><button data-page="vpn" onclick="showPage('vpn',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Z"/><path d="m8 12 3 3 5-6"/></svg></span>Services VPN</button><button data-page="suggestions" onclick="showPage('suggestions',this)"><span class="nav-icon" style="color:#60a5fa">💬</span>Suggestions<span id="suggestionBadge" class="suggestion-badge" hidden aria-live="polite"></span></button><button data-page="update" onclick="showPage('update',this)"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg></span>Mise à jour APK</button></nav><div class="nav-label">Outils</div><nav class="nav"><button onclick="window.open('/docs','_blank')"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="m8 7-5 5 5 5m8-10 5 5-5 5m-3-14-2 18"/></svg></span>API / Documentation</button><button onclick="refreshPage()"><span class="nav-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 13 3M18 18A8 8 0 0 1 5 15"/></svg></span>Actualiser les données</button></nav><div class="side-footer"><div id="installPanel" hidden style="margin-bottom:8px">
+<button id="installButton" type="button" style="width:100%;background:#126ee8;color:#fff">Installer le panel</button>
+<p id="installHint" hidden role="status" style="color:white;line-height:1.45;font-size:13px">Dans Chrome, ouvrez ⋮ puis « Ajouter à l’écran d’accueil » ou « Installer l’application ». Sur iPhone, utilisez Partager puis « Sur l’écran d’accueil ».</p>
+</div><button class="ghost" style="width:100%" onclick="logout()">Se déconnecter</button><div class="small" style="margin-top:10px;text-align:center">Barka Tunnel Admin</div></div></aside>
 <main class="main"><header class="topbar"><div class="topbar-main"><button class="ghost icon-btn mobile-only" onclick="toggleMenu()" aria-label="Ouvrir le menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="topbar-copy"><h2 id="topTitle">Tableau de bord</h2><p id="topSubtitle">Vue générale de Barka Tunnel</p></div></div><div class="top-actions"><button id="seasonButton" class="ghost icon-btn" type="button" onclick="openSeason()" title="Décor du bouton VPN" aria-label="Décor du bouton VPN" aria-haspopup="dialog"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L12 10L19 12L12 14L10 21L8 14L1 12L8 10Z M19 2V8M16 5H22M19 16V22M16 19H22"/></svg></button><dialog id="seasonDialog" style="width:min(340px,90vw);border:0;border-radius:18px;padding:20px;color:#182235" aria-labelledby="seasonTitle"><strong id="seasonTitle">Décor du bouton VPN</strong><p class="small">Visible dans l’application à la prochaine synchronisation.</p><select id="seasonChoice" aria-label="Fête"><option value="off">Désactivé</option><option value="christmas">Noël</option><option value="ramadan">Ramadan</option></select><p id="seasonStatus" role="status"></p><button class="ghost" onclick="$('seasonDialog').close()">Fermer</button> <button id="seasonSave" onclick="applySeason()">Appliquer</button></dialog><button class="ghost icon-btn" onclick="refreshPage()" title="Actualiser" aria-label="Actualiser"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false" style="display:block;margin:auto"><path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 13 3M18 18A8 8 0 0 1 5 15"/></svg></button><button class="secondary desktop-only" onclick="showPage('codes')">+ Nouveau code</button></div></header><div class="content">
 <section class="page active" data-page="dashboard"><section class="card"><div class="row mobile-stack"><div><div class="title" style="margin:0">Aperçu en temps réel</div><div class="small">Données fournies par le backend Barka Tunnel</div></div><div class="toolbar" style="justify-content:flex-end"><button class="secondary" onclick="refreshPage()">ACTUALISER</button><button class="danger" onclick="resetStats()">RÉINITIALISER LES STATISTIQUES</button></div></div><div id="stats" class="grid" style="margin-top:14px" aria-busy="true"><div class="stat"><b>—</b><span>Utilisateurs uniques</span></div><div class="stat"><b>—</b><span>En ligne</span></div><div class="stat"><b>—</b><span>Abonnements actifs</span></div><div class="stat"><b>—</b><span>Essais actifs</span></div><div class="stat"><b>—</b><span>Redeem actifs</span></div><div class="stat"><b>—</b><span>Utilisations Redeem</span></div><div class="stat"><b>—</b><span>Paiements confirmés</span></div><div class="stat"><b>—</b><span>Services actifs</span></div></div><div id="statsLoading" class="small" role="status" aria-live="polite" style="min-height:1.5em;margin-top:8px">Chargement des statistiques…</div><div id="statsResetInfo" class="small" style="margin-top:12px;min-height:3em"></div></section><section class="card"><div class="title">ACTIONS RAPIDES</div><div class="quick-grid"><div class="quick"><b>Abonnements</b><span>Générer et gérer les abonnements individuels.</span><div style="height:10px"></div><button class="secondary" onclick="showPage('subscriptions')">GÉRER LES ABONNEMENTS</button></div><div class="quick"><b>Codes Redeem</b><span>Générer et gérer les codes gratuits multi-utilisateurs.</span><div style="height:10px"></div><button class="secondary" onclick="showPage('codes')">GÉRER LES CODES</button></div><div class="quick"><b>Services VPN</b><span>Configurer Moov, Orange et Telecel.</span><div style="height:10px"></div><button class="secondary" onclick="showPage('vpn')">OUVRIR LES SERVICES</button></div><div class="quick"><b>Mise à jour APK</b><span>Publier une nouvelle version de l'application.</span><div style="height:10px"></div><button class="secondary" onclick="showPage('update')">GÉRER L'APK</button></div></div></section><section class="card"><div class="title">Support WhatsApp</div><label>Numéro international sans + ni espaces</label><input id="supportNumber" inputmode="numeric" maxlength="15" oninput="this.dataset.dirty='true'"><button onclick="saveSupport()">ENREGISTRER LE SUPPORT</button><div id="supportStatus" role="status"></div></section></section>
 <section class="page" data-page="subscriptions"><div class="two-col"><section class="card"><div class="title">Générer un abonnement individuel</div><label>Offre</label><select id="subscriptionPlan" onchange="toggleCustomDays()"><option value="24h">24 heures</option><option value="1w">1 semaine</option><option value="2w">2 semaines</option><option value="1m">1 mois</option><option value="3m">3 mois</option><option value="custom">Durée personnalisée</option><option value="unlimited">Illimité</option></select><div id="customDaysField" class="hidden"><label for="subscriptionDays">Nombre de jours</label><input id="subscriptionDays" type="number" min="1" max="3650" step="1" value="1"><div class="small">1 à 3650 jours. La durée commence à la première activation.</div></div><div style="height:10px"></div><button onclick="generateSubscriptionCode()">GÉNÉRER 1 CODE</button><div id="subscriptionGenerated"></div></section><section class="card"><div class="title">Règle</div><div class="muted-box">Chaque abonnement est individuel. Une fois utilisé, il reste lié à un seul appareil. Les abonnements créés après paiement apparaissent également dans cette section.</div></section></div><section class="card"><div class="row"><div><div class="title" style="margin:0">Abonnements</div><div class="small">Désactiver gèle l'accès aux trois opérateurs. Supprimer retire le temps restant associé.</div></div><button class="ghost" onclick="refreshPage()">RECHARGER</button></div><div id="codeFreshness" class="small" role="status"></div><div class="filterbar"><input id="subscriptionSearch" placeholder="Rechercher un code, une offre ou un statut..." oninput="renderAccessLists()"><select id="subscriptionStatus" style="max-width:190px" onchange="renderAccessLists()"><option value="">Tous les statuts</option><option value="issued">Disponibles</option><option value="redeemed">Actifs / utilisés</option><option value="expired">Expirés</option><option value="revoked">Désactivés</option></select></div><button id="subscriptionDeleteFiltered" class="danger bulk-action hidden" onclick="deleteFiltered('subscription')">SUPPRIMER TOUS LES RÉSULTATS DU FILTRE</button><div id="subscriptions"></div></section></section>
@@ -154,7 +184,17 @@ function creationDate(v){if(!v)return '—';const d=new Date(v);if(Number.isNaN(
 
 const IS_RESELLER=false;
 
-async function loadAllCodes(path){let rows=[];for(let offset=0;;offset+=200){const page=await api(path+'?limit=200&offset='+offset);rows.push(...page);if(page.length<200)return rows}}
+async function loadAllCodes(path,seq,preview){
+ const rows=[];
+ for(let offset=0;seq===codeRead;offset+=200){
+  const batch=await api(path+'?limit=200&offset='+offset);
+  if(seq!==codeRead)return;
+  if(!Array.isArray(batch))throw Error('Liste des codes indisponible.');
+  rows.push(...batch);
+  if(batch.length<200)return rows;
+  if(!offset&&preview)preview(rows.slice());
+ }
+}
 function codeMatches(c,q,st,redeem=false){return (!st||c.status===st)&&(!q||(redeem?[c.code,c.status]:[c.code,c.plan_id,c.status,c.redeemed_device_id,c.source_type,c.reseller_username,c.code_type]).some(v=>String(v||'').toLowerCase().includes(q)))}
 let bulkBusy=false;
 async function deleteFiltered(kind){if(bulkBusy)return;const prefix=IS_RESELLER?'code':kind==='redeem'?'code':'subscription';const selected=$(prefix+'Status').value;if(!selected){alert('Choisissez un statut avant de supprimer les résultats du filtre.');return}const body={kind,status:selected,query:$(prefix+'Search').value.trim()};const base=IS_RESELLER?'/v1/reseller/codes':'/v1/admin/codes';bulkBusy=true;try{const preview=await api(base+'/filter-preview',{method:'POST',body:JSON.stringify(body)});if(!preview.count){alert('Aucun code correspondant à supprimer.');return}if(!confirm('Supprimer les '+preview.count+' codes du filtre « '+statusLabel(selected)+' »'+(body.query?' (recherche : '+body.query+')':'')+' ? Le temps restant associé sera retiré. Les autres codes seront conservés.'))return;const result=await api(base+'/delete-filtered',{method:'POST',body:JSON.stringify({...body,fingerprint:preview.fingerprint})});alert(result.message);if(IS_RESELLER){['subscriptionResult','testResult'].forEach(id=>{$(id).classList.add('hidden');$(id).dataset.code=''});await loadCodesAndStats()}else{$('subscriptionGenerated').textContent='';$('generated').textContent='';await loadCodes();await loadStats()}}catch(e){alert(e.message)}finally{bulkBusy=false}}
@@ -260,10 +300,20 @@ async function applySeason(){
  catch(e){$('seasonStatus').textContent='Enregistrement non confirmé. Vérifiez le réglage.'}
  finally{select.disabled=save.disabled=false}
 }
-function showPage(name,btn){$('seasonButton').style.display=name==='dashboard'?'':'none';document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const meta=pageMeta[name]||pageMeta.dashboard;$('topTitle').textContent=meta[0];$('topSubtitle').textContent=meta[1];toggleMenu(false);if(name==='suggestions'){loadSuggestions(0)};if(TOKEN)loadPanelSection(name);if(name==='pricing')loadPricing().catch(e=>{$('pricingStatus').textContent=e.message});window.scrollTo({top:0,behavior:'smooth'})}
+function showPage(name,btn){$('seasonButton').style.display=name==='dashboard'?'':'none';document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const meta=pageMeta[name]||pageMeta.dashboard;$('topTitle').textContent=meta[0];$('topSubtitle').textContent=meta[1];toggleMenu(false);if(TOKEN&&pageMeta[name])void loadPanelSection(name);window.scrollTo({top:0,behavior:'instant'})}
 function toast(msg){const el=$('toast');if(!el)return;el.textContent=msg;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),2200)}
 function esc(v){return String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
-async function api(path,opt={}){const headers={'Accept':'application/json','X-Admin-Token':TOKEN,...(opt.headers||{})};if(opt.body)headers['Content-Type']='application/json';const r=await fetch(path,{...opt,headers,cache:'no-store'});let data={};try{data=await r.json()}catch{}if(!r.ok)throw new Error(data.detail||('HTTP '+r.status));return data}
+async function api(path,opt={}){const headers={'Accept':'application/json','X-Admin-Token':TOKEN,...(opt.headers||{})};if(opt.body)headers['Content-Type']='application/json';const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+ let r,data={};
+ try{
+  r=await fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});
+  if(r.status!==204)try{data=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}
+ }catch(err){
+  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');
+  throw err;
+ }finally{clearTimeout(timer)}
+ if(!r.ok)throw new Error(data.detail||('HTTP '+r.status));return data}
 async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);TOKEN=$('adminToken').value.trim();if(!TOKEN)return;loginBusy=true;try{const initialStats=await api('/v1/admin/stats');sessionStorage.setItem('barkaAdminToken',TOKEN);$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');await refreshAll(initialStats)}catch(e){$('loginStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>';TOKEN=''}finally{loginBusy=false}}
 function logout(){clearPanelView();sessionStorage.removeItem('barkaAdminToken');TOKEN='';location.reload()}
 let dashboardRefreshing=false;
@@ -284,6 +334,12 @@ async function refreshPage(){
     finally{dashboardRefreshing=false;buttons.forEach(button=>{button.disabled=false;button.removeAttribute('aria-busy')})}
     return;
   }
+  if(page!=='vpn'){
+    toggleMenu(false);
+    await loadPanelSection(page);
+    return;
+  }
+  if(typeof vpnDirty!=='undefined'&&vpnDirty.size){toast('Enregistrez vos modifications avant d’actualiser.');return}
   sessionStorage.setItem('barkaAdminRefreshPage',page);
   toggleMenu(false);
   document.querySelectorAll('[onclick="refreshPage()"]').forEach(button=>{button.disabled=true;button.setAttribute('aria-busy','true')});
@@ -291,21 +347,29 @@ async function refreshPage(){
   window.location.reload();
 }
 const sectionLoads=new Map();
-function loadPanelSection(name){
+function loadPanelSection(name,quiet=false){
+ const codes=['subscriptions','codes','redeem'].includes(name);
+ if(codes)for(const other of ['subscriptions','codes','redeem'])if(other!==name)sectionLoads.delete(other);
+ if(sectionLoads.has(name))return sectionLoads.get(name);
  if(name==='subscriptions'||name==='resellers')void refreshOfferPrices();
- if(['subscriptions','codes','redeem'].includes(name))return loadCodes(name).catch(codeRefreshError);
- if(!['resellers','vpn','update'].includes(name))return;
- if(sectionLoads.has(name)){
-  if(name==='update'&&!updatePending)void loadNotices();
-  return sectionLoads.get(name);
- }
- const get={vpn:loadServices,update:loadUpdate,resellers:loadResellers}[name];
- const pending=get().then(()=>{if(name==='resellers')sectionLoads.delete(name);return true}).catch(e=>{sectionLoads.delete(name);toast(e.message);return false});
+ const get={
+  dashboard:()=>Promise.all([loadStats(),loadSupport()]),
+  pricing:loadPricing, suggestions:()=>loadSuggestions(quiet?suggestionOffset:0),
+  vpn:loadServices,update:loadUpdate,resellers:loadResellers
+ }[name];
+ if(!get&&!codes)return;
+ const task=codes?loadCodes(name):get();
+ const pending=task.catch(e=>{
+  if(codes)codeRefreshError();
+  if(name==='pricing')$('pricingStatus').textContent=e.message;
+  if(!quiet)toast(e.message);
+ }).finally(()=>{if(sectionLoads.get(name)===pending)sectionLoads.delete(name)});
  sectionLoads.set(name,pending);
  return pending;
 }
 async function refreshAll(initialStats){
  try{
+  if(!initialStats&&sectionLoads.has('dashboard'))return sectionLoads.get('dashboard');
   await loadStats(initialStats);
   if(!TOKEN)return;
   void loadSupport().catch(e=>{$('supportStatus').textContent=e.message});
@@ -390,10 +454,14 @@ async function loadCodes(page=document.querySelector?.('.page.active')?.dataset.
  const seq=++codeRead;
  const subs=page!=='codes'&&page!=='redeem',redeem=page!=='subscriptions';
  if(subs&&$('codeFreshness'))$('codeFreshness').textContent='Vérification en cours…';
- const results=await Promise.all([subs?loadAllCodes('/v1/admin/codes'):null,redeem?loadAllCodes('/v1/admin/redeem-codes'):null]);
+ const results=await Promise.all([subs?loadAllCodes('/v1/admin/codes',seq,rows=>{
+  if(!latestCodes.length){latestCodes=rows;renderAccessLists(page)}
+ }):null,redeem?loadAllCodes('/v1/admin/redeem-codes',seq,rows=>{
+  if(!latestRedeems.length){latestRedeems=rows;renderAccessLists(page)}
+ }):null]);
  if(seq!==codeRead)return;
 if(subs&&$('codeFreshness'))$('codeFreshness').textContent='Vérifié à '+new Date().toLocaleTimeString('fr-FR');
-if(subs)latestCodes=results[0];if(redeem)latestRedeems=results[1];renderAccessLists();scheduleRedeemRefresh()}
+if(subs)latestCodes=results[0];if(redeem)latestRedeems=results[1];renderAccessLists(page);scheduleRedeemRefresh()}
 function formatDate(v){if(!v)return '—';const d=new Date(v);if(Number.isNaN(d.getTime()))return '—';return String(d.getUTCDate()).padStart(2,'0')+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+d.getUTCFullYear()}
 function formatDurationSeconds(v){const total=Math.max(0,Number(v||0));if(total%86400===0)return (total/86400)+' j';if(total%3600===0)return (total/3600)+' h';const hours=Math.round(total/3600*100)/100;return hours+' h'}
 function statusLabel(v){return v==='active'?'Actif':v==='issued'?'Disponible':v==='redeemed'?'Actif / utilisé':v==='expired'?'EXPIRÉ':v==='revoked'?'Désactivé':v==='frozen'?'GELÉ (sous-panel expiré)':v}
@@ -401,7 +469,7 @@ function actionButtons(c){if(c.status==='expired')return '<button class="danger"
 function renderCodeRows(list,emptyText){return list.length?list.map(c=>{const expired=c.status==='expired';const plan=c.plan_id==='unlimited'?'Illimité':c.code_type==='test'?'TEST 2H':(/^custom_[0-9]+d$/.test(c.plan_id)?c.plan_id.slice(7,-1)+' jours':c.plan_id);const source=c.reseller_username?'Revendeur : '+c.reseller_username:(c.source_type==='PAIEMENT'?'Paiement':'Généré dans le panel');return '<div class="code-row '+(expired?'expired':c.status==='redeemed'||(c.plan_id==='unlimited'&&c.status==='issued')?'in-use':'')+'"><div class="row mobile-stack"><div><div class="code">'+esc(c.code)+'</div><div class="small">'+(c.plan_id==='unlimited'?'<span class="unlimited-label">'+esc(plan)+'</span>':esc(plan))+' • <span class="'+(expired?'expired-label':'')+'">'+esc(statusLabel(c.status))+'</span> • '+esc(source)+'</div><div class="small">Créé : '+creationDate(c.created_at)+' • Expire : '+(c.plan_id==='unlimited'?'<span class="unlimited-label">Illimité</span>':formatDate(c.expires_at))+'</div></div><div class="code-actions">'+actionButtons(c)+'</div></div></div>'}).join(''):'<div class="status">'+esc(emptyText)+'</div>'}
 function redeemActionButtons(c){if(c.status==='expired')return '<button class="danger" onclick="deleteRedeem(\''+c.code+'\')">SUPPRIMER</button>';if(c.status==='revoked')return '<button class="secondary" onclick="reactivateRedeem(\''+c.code+'\')">RÉACTIVER</button><button class="danger" onclick="deleteRedeem(\''+c.code+'\')">SUPPRIMER</button>';return '<button class="ghost" onclick="revokeRedeem(\''+c.code+'\')">DÉSACTIVER</button><button class="danger" onclick="deleteRedeem(\''+c.code+'\')">SUPPRIMER</button>'}
 function renderRedeemRows(list,emptyText){return list.length?list.map(c=>{const expired=c.status==='expired';const label=expired?'EXPIRÉ':c.status==='active'&&c.usage_count>=c.max_users?'COMPLET — TEMPS EN COURS':statusLabel(c.status);return '<div class="code-row '+(expired?'expired':c.unfinished_usage_count>0?'in-use':'')+'"><div class="row mobile-stack"><div><div class="code">'+esc(c.code)+'</div><div class="small"><span class="'+(expired?'expired-label':'')+'">'+esc(label)+'</span> • Durée : '+esc(formatDurationSeconds(c.duration_seconds))+'</div><div class="small">Utilisations : '+esc(c.usage_count)+' / '+esc(c.max_users)+(c.all_users_finished?' • Tous les utilisateurs ont terminé':Number.isInteger(c.unfinished_usage_count)?' • '+esc(c.usage_count-c.unfinished_usage_count)+' terminé(s) • '+esc(c.unfinished_usage_count)+' temps non terminé(s)'+(c.waiting_usage_count?' dont '+esc(c.waiting_usage_count)+' en attente après du temps déjà acquis':''):'')+' • Créé : '+creationDate(c.created_at)+((c.activation_dates||[]).length?'<details><summary>Activations : '+esc(c.activation_dates.length)+'</summary>'+c.activation_dates.map((date,i)=>'Utilisateur '+(i+1)+' : '+creationDate(date)).join('<br>')+'</details>':' • Pas encore activé')+'</div></div><div class="code-actions">'+redeemActionButtons(c)+'</div></div></div>'}).join(''):'<div class="status">'+esc(emptyText)+'</div>'}
-function renderAccessLists(){const cq=($('codeSearch')?.value||'').trim().toLowerCase();const cs=$('codeStatus')?.value||'';const sq=($('subscriptionSearch')?.value||'').trim().toLowerCase();const ss=$('subscriptionStatus')?.value||'';$('codeDeleteFiltered').classList.toggle('hidden',!cs);$('subscriptionDeleteFiltered').classList.toggle('hidden',!ss);const subscriptionMatches=(c,q,st)=>(!st||c.status===st)&&(!q||[c.code,c.plan_id,c.status,c.redeemed_device_id,c.source_type,c.reseller_username,c.code_type].some(v=>String(v||'').toLowerCase().includes(q)));const redeemMatches=(c,q,st)=>(!st||c.status===st)&&(!q||[c.code,c.status].some(v=>String(v||'').toLowerCase().includes(q)));const subscriptions=latestCodes.filter(c=>subscriptionMatches(c,sq,ss));const redeems=latestRedeems.filter(c=>redeemMatches(c,cq,cs));if($('codes'))$('codes').innerHTML=renderRedeemRows(redeems,'Aucun code Redeem correspondant.');if($('subscriptions'))$('subscriptions').innerHTML=renderCodeRows(subscriptions,'Aucun abonnement correspondant.')}
+function renderAccessLists(page){const cq=($('codeSearch')?.value||'').trim().toLowerCase();const cs=$('codeStatus')?.value||'';const sq=($('subscriptionSearch')?.value||'').trim().toLowerCase();const ss=$('subscriptionStatus')?.value||'';$('codeDeleteFiltered').classList.toggle('hidden',!cs);$('subscriptionDeleteFiltered').classList.toggle('hidden',!ss);const subscriptionMatches=(c,q,st)=>(!st||c.status===st)&&(!q||[c.code,c.plan_id,c.status,c.redeemed_device_id,c.source_type,c.reseller_username,c.code_type].some(v=>String(v||'').toLowerCase().includes(q)));const redeemMatches=(c,q,st)=>(!st||c.status===st)&&(!q||[c.code,c.status].some(v=>String(v||'').toLowerCase().includes(q)));const subscriptions=latestCodes.filter(c=>subscriptionMatches(c,sq,ss));const redeems=latestRedeems.filter(c=>redeemMatches(c,cq,cs));if(page!=='subscriptions'&&$('codes'))$('codes').innerHTML=renderRedeemRows(redeems,'Aucun code Redeem correspondant.');if(page!=='codes'&&$('subscriptions'))$('subscriptions').innerHTML=renderCodeRows(subscriptions,'Aucun abonnement correspondant.')}
 async function revokeCode(code){if(!confirm('Désactiver cet accès ? L’utilisateur ne pourra plus se connecter à MOOV, Orange ni Telecel.'))return;const d=await api('/v1/admin/codes/revoke',{method:'POST',body:JSON.stringify({code})});alert(d.message);await loadCodes();await loadStats()}
 async function reactivateCode(code){if(!confirm('Réactiver cet accès ?'))return;const d=await api('/v1/admin/codes/reactivate',{method:'POST',body:JSON.stringify({code})});alert(d.message);await loadCodes();await loadStats()}
 async function deleteCode(code){if(!confirm('Supprimer cet accès ? Le temps restant provenant de ce code sera retiré.'))return;const d=await api('/v1/admin/codes/delete',{method:'POST',body:JSON.stringify({code})});alert(d.message);if(d.success){latestCodes=latestCodes.filter(c=>c.code!==code)}renderAccessLists();await loadStats()}
@@ -505,7 +573,13 @@ function vpnState(data){
  }
  vpnRevision=data.revision;vpnPending=data.pending_count;$('vpnApply').disabled=vpnBusy||!data.pending_count;$('vpnStatus').textContent=data.pending_count?data.pending_count+' profil(s) enregistré(s), en attente de validation.':'Aucun brouillon en attente.'}
 function vpnLock(busy){vpnBusy=busy;document.querySelectorAll('#services select,#services input,#services textarea,#services button,#vpnApply').forEach(el=>el.disabled=busy)}
-async function loadServices(){const data=await api('/v1/admin/vpn/drafts');renderServices(data)}
+async function loadServices(){
+ if(vpnBusy||vpnDirty.size)return;
+ const previous=vpnRevision;
+ const data=await api('/v1/admin/vpn/drafts');
+ if(vpnBusy||vpnDirty.size||previous!==vpnRevision||document.activeElement?.closest('#services'))return;
+ if(!previous||data.revision!==previous)renderServices(data);
+}
 function renderServices(data){const byId=new Map(data.profiles.map(p=>[p.network_id,p]));
 const families=['moov_bf','orange_bf'];
 const list=data.profiles.flatMap(p=>{
@@ -901,6 +975,9 @@ function loadNotices(force=false){
 }
 function renderNotices(data,seq){
   const list=$('noticeList');
+  const signature=JSON.stringify(data.messages);
+  if(list.noticeSignature===signature&&list.querySelector('button:disabled'))return;
+  list.noticeSignature=signature;
   previewObserver?.disconnect();
   previewObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
    if(seq!==noticeRead)return;
@@ -942,7 +1019,7 @@ function renderNotices(data,seq){
      if(repost&&result.id&&cached)rememberImage(result.id,cached);
      $('noticeStatus').textContent=repost?'Annonce republiée.':'Annonce retirée.';
     }catch(e){$('noticeStatus').textContent=e.message}
-    finally{void loadNotices(true)}
+    finally{again.disabled=button.disabled=false;void loadNotices(true)}
    }
    again.onclick=()=>change(true);button.onclick=()=>change(false);
    const actions=document.createElement('div');
@@ -1009,6 +1086,39 @@ async function preparePoster(){
   }
  }finally{if(seq===posterVersion)send.disabled=false}
 }
+function sendNotice(payload,request_id,info){
+ return new Promise((resolve,reject)=>{
+  const xhr=new XMLHttpRequest();
+  const binary=payload.poster?.length>65536;
+  const base='/v1/admin/announcements';
+  xhr.open('POST',binary?base+'/poster':base);
+  xhr.responseType='json';
+  xhr.timeout=75000;
+  xhr.setRequestHeader('X-Admin-Token',TOKEN);
+  xhr.setRequestHeader('Content-Type',binary?'image/png':'application/json');
+  let body;
+  if(binary){
+   const meta=JSON.stringify({title:payload.title,message:payload.message,request_id});
+   xhr.setRequestHeader('X-Notice-Meta',btoa(String.fromCharCode(...new TextEncoder().encode(meta))));
+   body=Uint8Array.from(atob(payload.poster),c=>c.charCodeAt(0));
+  }else body=JSON.stringify({...payload,request_id});
+  let timer;
+  function arm(ms){clearTimeout(timer);timer=setTimeout(()=>xhr.abort(),ms)}
+  xhr.upload.onprogress=e=>{
+   if(e.lengthComputable)info.textContent='Envoi · '+Math.floor(e.loaded*100/e.total)+' %';
+   arm(18000);
+  };
+  xhr.upload.onload=()=>{info.textContent='Envoi terminé. Confirmation du serveur…';arm(15000)};
+  xhr.onloadend=()=>clearTimeout(timer);
+  xhr.onload=()=>{
+   if(xhr.status===200&&Number.isSafeInteger(xhr.response?.id)&&xhr.response.id>0)return resolve(xhr.response);
+   const err=Error(({401:'Session expirée. Reconnectez-vous.',403:'Publication refusée. Vérifiez votre session.',413:'Image trop volumineuse. Choisissez une image plus petite.',422:'Image ou texte non valide.'})[xhr.status]||'Publication non confirmée.');
+   err.status=xhr.status;reject(err);
+  };
+  xhr.onerror=xhr.onabort=xhr.ontimeout=()=>reject(Error('Envoi interrompu.'));
+  xhr.send(body);arm(18000);
+ });
+}
 async function publishNotice(){
  const button=$('noticeSend'),info=$('noticeStatus'),t=$('noticeTitle'),m=$('noticeBody');
  if(button.disabled)return;
@@ -1029,15 +1139,22 @@ async function publishNotice(){
  }
  const fields=[button,t,m,$('noticeHome'),$('noticePhoto'),$('noticeFile')];
  fields.forEach(field=>field.disabled=true);
- info.textContent='Publication en cours…';
+ info.textContent=photo?'Envoi de l’affiche · 0 %':'Publication en cours…';
  try{
-   const result=await api('/v1/admin/announcements',{method:'POST',body:JSON.stringify({...payload,request_id:pendingNotice.request_id})});
-   if(!result.id)throw Error();
+   const id=pendingNotice.request_id;
+   let result;
+   try{result=await sendNotice(payload,id,info)}
+   catch(error){
+    if(error.status>=400&&error.status<500){info.textContent=error.message;return}
+    info.textContent='Vérification de la publication…';
+    result=await api('/v1/admin/announcements/receipt/'+id,{timeoutMs:6500});
+    if(!result.id)throw error;
+   }
    info.textContent='Annonce publiée. Réception à la prochaine synchronisation.';
    t.value=m.value='';$('noticeHome').checked=$('noticePhoto').checked=false;
    if(photo)rememberImage(result.id,Promise.resolve(payload.poster));
    noticeMode();pendingNotice=null;void loadNotices(true);
- }catch{info.textContent='Publication non confirmée. Réessayez sans modifier l’annonce.'}
+ }catch{info.textContent='Publication non confirmée. Réessayez sans modifier l’annonce pour éviter un doublon.'}
  finally{fields.forEach(field=>field.disabled=false)}
 }
 async function saveUpdate(){if(updatePending){toast('Chargement en cours…');return}if(updateSaving||apkUploading)return;const body={download_in_app:$('updInternal').checked,enabled:$('updEnabled').checked,mandatory:$('updMandatory').checked,latest_version_code:Number($('updCode').value||1),latest_version_name:$('updName').value.trim(),apk_url:$('updUrl').value.trim(),message:$('updMessage').value.trim()};updateSaving=true;$('updateStatus').textContent='Enregistrement en cours…';try{const u=await api('/v1/admin/app-update',{method:'POST',body:JSON.stringify(body)});updateEdited=false;$('updUrl').value=u.apk_url||APKPURE_URL;$('updateStatus').innerHTML='<span class="ok">Mise à jour enregistrée • '+esc(u.updated_at)+'</span>'}catch(e){$('updateStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}finally{updateSaving=false}}
@@ -1111,9 +1228,11 @@ async function savePaymentControls(){
   finally{pricingBusy=false;$('paymentControlsSave').disabled=false;$('subscriptionPayments').disabled=false;$('resellerPayments').disabled=false}
 }
 let gatewayBusy=false,gatewayDirty=false;
-async function loadGateway(){if(gatewayBusy||gatewayDirty)return;const d=await api('/v1/admin/payment-gateway');$('paymentGateway').value=d.provider;$('paymentGateway').disabled=false;$('gatewaySave').disabled=false;$('gatewayStatus').textContent='Actif : '+d.provider+(d.alphapay_ready?'':' • AlphaPay non configuré');}
+async function loadGateway(){if(gatewayBusy||gatewayDirty)return;const d=await api('/v1/admin/payment-gateway');if(gatewayBusy||gatewayDirty)return;$('paymentGateway').value=d.provider;$('paymentGateway').disabled=false;$('gatewaySave').disabled=false;$('gatewayStatus').textContent='Actif : '+d.provider+(d.alphapay_ready?'':' • AlphaPay non configuré');}
 async function saveGateway(){if(gatewayBusy)return;const provider=$('paymentGateway').value;if(!confirm('Appliquer cette passerelle aux nouveaux paiements ?'))return;gatewayBusy=true;$('gatewaySave').disabled=true;$('paymentGateway').disabled=true;try{const d=await api('/v1/admin/payment-gateway',{method:'PUT',body:JSON.stringify({provider})});$('paymentGateway').value=d.provider;gatewayDirty=false;$('gatewayStatus').textContent='Passerelle enregistrée : '+d.provider;}catch(e){$('gatewayStatus').textContent=e.message}finally{gatewayBusy=false;$('gatewaySave').disabled=false;$('paymentGateway').disabled=false;}}
-async function loadPricing(){const data=await api('/v1/admin/pricing');renderPricing(data);try{await loadGateway()}catch(e){$('gatewayStatus').textContent=e.message}}
+async function loadPricing(){
+ await Promise.all([api('/v1/admin/pricing').then(renderPricing),loadGateway().catch(e=>{$('gatewayStatus').textContent=e.message})])
+}
 async function reloadPricing(){if(pricingBusy)return;if(pricingDirty&&!confirm('Abandonner les modifications non enregistrées ?'))return;pricingDirty=false;try{await loadPricing()}catch(e){$('pricingStatus').textContent=e.message}}
 function promotionTimestamp(field,saved){
   if(saved!=null && field.value===localDateTime(new Date(saved*1000)))return saved;
@@ -1159,13 +1278,18 @@ document.querySelector('.page[data-page="update"]').addEventListener('input',e=>
 });
 if(TOKEN){$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');restorePanelView();refreshAll().catch(()=>logout())}
 setInterval(()=>{if(TOKEN&&!document.hidden)refreshSuggestionBadge().catch(()=>{})},15000);
-setInterval(()=>{
- if(!TOKEN||document.hidden)return;
+function syncVisiblePanel(returning=false){
+ if(!TOKEN||document.hidden||dashboardRefreshing||pricingBusy||vpnBusy)return;
  const page=document.querySelector('.page.active')?.dataset.page;
- if(page==='subscriptions'||page==='resellers')void refreshOfferPrices();
- if(page==='resellers')loadResellers().catch(()=>{});
- if(['subscriptions','codes','redeem'].includes(page))loadCodes(page).catch(codeRefreshError);
-},60000);
+ if(page==='update'&&(updatePending||updateSaving||apkUploading||$('noticeSend').disabled))return;
+ if(!page||page==='suggestions'||(page==='vpn'&&!returning))return;
+ if(returning&&['subscriptions','codes','redeem'].includes(page))return;
+ if(page==='resellers'&&selectedResellerId)return;
+ if(document.activeElement?.matches('input,textarea,select,[contenteditable=true]'))return;
+ void loadPanelSection(page,true);
+}
+document.addEventListener('visibilitychange',()=>syncVisiblePanel(true));
+setInterval(()=>syncVisiblePanel(),30000);
 
 // Submit after typing settles, once per edited value; cap automatic attempts.
 let loginBusy=false,autoLoginTimer=null,autoLoginLast='',autoLoginAttempts=[];
