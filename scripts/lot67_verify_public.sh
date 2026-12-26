@@ -47,14 +47,28 @@ for attempt in 1 2; do
   received=$(stat -c %s "$private/public.apk" 2>/dev/null || echo 0)
   printf 'HTTP %s, curl %s, %d/%d octets reçus.\n' "$status" "$rc" "$received" "$expected_size"
   if (( rc == 0 )); then
-    if [[ "$status" != 200 || "$received" != "$expected_size" ]] ||
-       ! grep -Eiq '^accept-ranges:[[:space:]]*none[[:space:]]*$' "$private/headers" ||
-       grep -Eiq '^content-range:|^accept-ranges:[[:space:]]*bytes' "$private/headers"; then
-      echo "Réponse publique inattendue. Un fichier complet en un seul flux est requis." >&2
+    if [[ "$status" != 200 || "$received" != "$expected_size" ]]; then
+      echo "HTTP 200 et $expected_size octets attendus. Téléchargement refusé." >&2
       exit 1
     fi
-    if [[ "$(sha256sum "$private/public.apk" | cut -d ' ' -f 1)" != "$expected" ]]; then
+    actual="$(sha256sum "$private/public.apk" | cut -d ' ' -f 1)"
+    if [[ "$actual" != "$expected" ]]; then
+      printf 'SHA-256 attendu %s, reçu %s.\n' "$expected" "$actual" >&2
       echo "L’APK public diffère de l’artefact signé. Ne pas le distribuer." >&2
+      exit 1
+    fi
+    # Accept-Ranges advertises a capability, not the extent of this response.
+    # Ignore proxy/1xx headers and check only the final response for partial data.
+    if ! awk -v size="$expected_size" '
+      /^HTTP\// { partial=0; next }
+      tolower($0) ~ /^content-range:/ {
+        sub(/^[^:]+:[[:space:]]*/, "")
+        sub(/\r$/, "")
+        if (NF != 2 || tolower($1) != "bytes" || $2 != ("0-" (size-1) "/" size)) partial=1
+      }
+      END { exit partial }
+    ' "$private/headers"; then
+      echo "Content-Range incompatible avec un APK complet de $expected_size octets." >&2
       exit 1
     fi
     printf '%s\n' "$url" "$GITHUB_SHA" "$expected" > BarkaTunnel-VPS.txt
