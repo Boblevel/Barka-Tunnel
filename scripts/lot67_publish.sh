@@ -20,14 +20,79 @@ fi
 test -s "$private/known_hosts"
 opts=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$private/known_hosts" -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 -i "$private/key")
 host="$BARKA_VPS_USER@$BARKA_VPS_HOST"
-remote="$(ssh "${opts[@]}" -p "$port" "$host" 'umask 077; mktemp -d /tmp/barka-apk-lot67.XXXXXXXX')"
-[[ "$remote" =~ ^/tmp/barka-apk-lot67\.[A-Za-z0-9]{8}$ ]]
+# One private staging directory for this run only. Never retry an installer:
+# a lost SSH acknowledgement does not mean that an installation failed.
+remote=''
+for attempt in 1 2 3; do
+  if remote="$(timeout -k 5 45 ssh -T "${opts[@]}" -p "$port" "$host" 'umask 077; mktemp -d /tmp/barka-apk-lot67.XXXXXXXX')" &&
+     [[ "$remote" =~ ^/tmp/barka-apk-lot67\.[A-Za-z0-9]{8}$ ]]; then
+    break
+  fi
+  remote=''
+  sleep "$((attempt * 3))"
+done
+[[ -n "$remote" ]] || { echo "Dossier temporaire VPS inaccessible. Publication arrêtée." >&2; exit 1; }
 cleanup_upload() {
-  ssh "${opts[@]}" -p "$port" "$host" "rm -f '$remote/lot67_install_backend.py' '$remote/lot67_backend_patch.json' '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk'; rmdir '$remote'" || true
+  timeout -k 5 40 ssh -T "${opts[@]}" -p "$port" "$host" "cd '$remote' && rm -f -- upload.part upload.lock SHA256SUMS lot67_install_backend.py lot67_backend_patch.json lot49_install_apk.py BarkaTunnel-release.apk && rmdir '$remote'" ||
+    echo "Nettoyage du dossier temporaire VPS non confirmé." >&2
   rm -rf -- "$private"
 }
 trap cleanup_upload EXIT
-scp "${opts[@]}" -P "$port" BarkaTunnel-release.apk scripts/lot49_install_apk.py scripts/lot67_install_backend.py scripts/lot67_backend_patch.json "$host:$remote/"
+
+# Bundle only the four release files. No credentials or build directory.
+files=(lot49_install_apk.py lot67_install_backend.py lot67_backend_patch.json)
+bundle="$private/upload.tar"
+{
+  printf '%s  BarkaTunnel-release.apk\n' "$expected"
+  (cd scripts && sha256sum "${files[@]}")
+} > "$private/SHA256SUMS"
+tar -cf "$bundle" BarkaTunnel-release.apk -C "$private" SHA256SUMS -C "$PWD/scripts" "${files[@]}"
+total=$(stat -c %s "$bundle")
+digest=$(sha256sum "$bundle" | cut -d ' ' -f1)
+# Lock out a previous receiver still draining its SSH connection. Check the
+# byte count again under lock so a reconnect can never append at a stale offset.
+stage="set -e; umask 077; cd '$remote'; exec 9>upload.lock; flock -w 10 9"
+deadline=$((SECONDS + 1080))
+stage_ssh() {
+  local limit=$1 remaining=$((deadline - SECONDS))
+  (( remaining > 0 )) || return 124
+  if (( limit > remaining )); then limit=$remaining; fi
+  timeout -k 5 "$limit" ssh -T "${opts[@]}" -p "$port" "$host" "$stage; $2"
+}
+upload_once() {
+  local info offset prefix
+  info=$(stage_ssh 50 'touch upload.part; stat -c %s upload.part; sha256sum upload.part' </dev/null) || return 1
+  if [[ ! "$info" =~ ^([0-9]{1,12})[[:space:]]([0-9a-f]{64})[[:space:]]+upload\.part$ ]]; then
+    echo "Réponse de reprise VPS invalide." >&2
+    return 1
+  fi
+  offset=${BASH_REMATCH[1]}
+  prefix=${BASH_REMATCH[2]}
+  if (( offset > total )) || [[ "$(head -c "$offset" "$bundle" | sha256sum | cut -d ' ' -f1)" != "$prefix" ]]; then
+    echo "Copie temporaire incohérente. Reprise à zéro."
+    stage_ssh 45 ': > upload.part' </dev/null || return 1
+    offset=0
+  fi
+  printf 'Transfert VPS %d/7 — %d sur %d octets déjà vérifiés.\n' "$attempt" "$offset" "$total"
+  if (( offset < total )); then
+    tail -c "+$((offset + 1))" "$bundle" |
+      stage_ssh 300 "test \"\$(stat -c %s upload.part)\" = '$offset'; cat >> upload.part" || return 1
+  fi
+  # A successful cat alone cannot prove the stream arrived in full.
+  stage_ssh 65 "printf '%s  upload.part\\n' '$digest' | sha256sum -c - && tar -xf upload.part && sha256sum -c SHA256SUMS" </dev/null
+}
+ready=false
+for attempt in 1 2 3 4 5 6 7; do
+  if upload_once; then ready=true; break; fi
+  if (( attempt == 7 || SECONDS >= deadline )); then break; fi
+  printf 'Transfert interrompu ou non vérifié. Nouvel essai dans %d s.\n' "$((attempt * 4))" >&2
+  sleep "$((attempt * 4))"
+done
+if [[ "$ready" != true ]]; then
+  echo "Transfert VPS non validé. Aucun installateur lancé." >&2
+  exit 1
+fi
+echo "Transfert VPS complet. Empreintes des quatre fichiers validées."
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot67_install_backend.py' '$remote/lot67_backend_patch.json'"
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk' '$expected'"
 url="https://api.rhaffservice.com/downloads/BarkaTunnel.apk"
