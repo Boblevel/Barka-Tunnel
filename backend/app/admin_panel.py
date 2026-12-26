@@ -35,6 +35,88 @@ label{display:block;font-size:12px;font-weight:750;margin:10px 0 6px;color:#3440
 #suggestionList .small{color:#285692;font-weight:650}
 @media(max-width:600px){[data-page="suggestions"] .mobile-stack{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}}
 </style>
+<style>
+/* Console d'administration */
+:root{--bg:#f2f5fa;--blue:#115ed9;--blue-2:#114ba8;--muted:#55667f;--line:#dce4ef;--shadow:0 3px 10px #142e5107}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;color:#132743}
+.login-page{background:radial-gradient(ellipse at 70% 2%,#2261ae55,transparent 70%),#0d203b;padding:clamp(14px,4vw,32px)}
+.login-card{min-width:0;border-radius:22px;padding:clamp(20px,5vw,36px);box-shadow:0 25px 65px #05142555}
+.sidebar{background:#0d203b;overflow-y:auto;scrollbar-width:thin;height:100dvh}
+.side-brand{padding-bottom:22px}.side-brand strong{font-size:17px;letter-spacing:-.45px}
+.nav-label,.side-footer .small,.side-brand span{color:#a8bdd8}
+.nav button{color:#d6e2f2;font-size:14px;font-weight:550;border-radius:10px;min-height:44px}
+.nav button.active{background:#1562d9;box-shadow:0 3px 10px #04112729}
+.topbar{background:#fff;border-color:var(--line);box-shadow:0 2px 6px #102d4f04}
+.topbar h2,.title,.stat b,h3{letter-spacing:-.025em}
+.card,.quick,.stat{min-width:0;border-radius:16px}
+.card{padding:clamp(16px,2vw,26px)}
+.card .title,.login-card .title{color:#133566;font-weight:750;font-size:clamp(17px,1.4vw,21px);line-height:1.3}
+.card .small,.card .section-note{line-height:1.55}
+.main .page>.card>.title:first-child{padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:18px}
+label{font-size:13px;line-height:1.45;font-weight:650}
+input,select,textarea,button{border-radius:10px;max-width:100%;font-family:inherit}
+input,select,textarea{border-color:#ccd7e6;font-size:14px}
+textarea{line-height:1.5}input[type=checkbox]{accent-color:var(--blue)}
+button{font-weight:700;line-height:1.35;overflow-wrap:anywhere}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:3px solid #409dff;outline-offset:3px}
+button:disabled{cursor:not-allowed;transform:none}
+.page[data-page=dashboard]>.card:first-child{
+ background:repeating-radial-gradient(circle at 87% -65px,transparent 0 21px,#ffffff0a 22px 23px),linear-gradient(112deg,#102947,#134483 70%,#1857a1);
+ border:0;padding:clamp(15px,2vw,26px);border-radius:20px}
+.page[data-page=dashboard]>.card:first-child .title{color:white;font-size:clamp(18px,1.65vw,24px)}
+.page[data-page=dashboard]>.card:first-child .small{color:#d7e8ff}
+#stats .stat{background:#fff;display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;border:0;padding:clamp(12px,1.4vw,22px);border-radius:12px}
+#stats .category-icon{grid-area:1/2;margin:0;width:32px;height:32px;border-radius:10px}
+#stats .category-icon svg{width:19px;height:19px}
+#stats .stat b{grid-area:1/1;color:#112a49;font-variant-numeric:tabular-nums;min-width:0}
+#stats .stat span{grid-column:1/-1;font-weight:600;align-self:start;line-height:1.45}
+#statsLoading:empty,#statsResetInfo:empty,.status:empty{display:none}
+.quick{background:#fff;border-radius:12px;line-height:1.45}
+.quick b{color:#112e54}.quick span{font-size:13px}
+.entity-row:hover,.quick:hover{border-color:#95baf0;background:#f6faff}
+.page[data-page=update]>.card>p{font-size:14px;line-height:1.55;color:#445a78}
+.page[data-page=update] .switch{background:#f5f8fd;padding:12px;border:1px solid #e0e8f4;border-radius:10px;gap:10px;cursor:pointer}
+.page[data-page=update] .switch:has(:checked){background:#eaf3ff;border-color:#8db9fa;color:#0e4fae}
+.page[data-page=update] .switch input{height:18px;width:18px;flex-shrink:0;margin:0}
+.page[data-page=update] [role=status]:not(:empty){font-size:14px;line-height:1.5;margin-top:12px;overflow-wrap:anywhere}
+.page[data-page=update] h3{margin-top:24px;border-top:1px solid var(--line);padding-top:20px}
+#noticeList article{background:#f9fbfe;border-radius:12px}
+#noticeFile{background:#f8fbff;border:1px dashed #8daace}
+#noticeBody{font-family:inherit;min-height:115px}
+#noticeSend{width:100%;min-height:46px}
+#shareUrl{margin-bottom:12px}
+@media(min-width:1120px){
+ .page.active[data-page=update]{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);gap:18px;align-items:start}
+ .page[data-page=update]>.card{margin:0}
+ .page[data-page=update]>.card:first-child{grid-row:span 3}
+}
+@media(max-width:1140px){
+ .page[data-page=dashboard]>.card:first-child>.row{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+ .page[data-page=dashboard]>.card:first-child .toolbar{justify-content:start!important}
+}
+@media(max-width:760px){
+ .content{padding:14px 12px 32px}
+ .card{padding:16px;margin-bottom:14px}
+ .page[data-page=dashboard]>.card:first-child{padding:14px}
+ #stats{gap:9px;grid-template-columns:repeat(2,minmax(0,1fr))}
+ #stats .stat{padding:12px}
+ .page[data-page=dashboard] .toolbar button{min-width:0;flex:1 1 110px;font-size:11px;padding:10px 6px}
+ .page[data-page=dashboard] .toolbar button.danger{flex-grow:1.7}
+ .page[data-page=update]>.card>button{width:100%;min-height:44px}
+ input,select,#noticeBody{font-size:16px}
+ .quick{display:grid;grid-template-columns:auto 1fr;align-items:center;column-gap:12px}
+ .quick .category-icon{grid-row:span 2;margin:0}
+ .quick b{margin:0}
+}
+@media(min-width:761px){
+ .topbar .mobile-only{display:none}
+ .quick-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .quick{display:flex;align-items:flex-start;flex-direction:column}
+ .quick button{margin-top:auto}
+}
+@media(min-width:1310px){.quick-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:760px){.app-shell:not(.menu-open) .sidebar{box-shadow:none}}
+</style>
 </head>
 <body>
 <div id="loginCard" class="login-page"><section class="login-card"><div class="brand-lockup"><div class="brand-mark"><svg viewBox="0 0 72 72" role="img" aria-label="Logo Barka Tunnel"><path d="M62 9C47 0 24 2 11 16C-1 29 1 50 15 62C29 74 51 70 63 56" fill="none" stroke="#126ee8" stroke-width="5" stroke-linecap="round"/><path d="M22 16V58M22 16H40C51 16 57 22 57 30C57 36 52 40 47 41C54 42 59 47 59 54C59 63 51 67 40 67H22" fill="none" stroke="#111827" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div><h1>Barka Tunnel Admin</h1><p>Console de gestion sécurisée</p></div></div><div class="title">Connexion administrateur</div><label>Mot de passe administrateur</label><input id="adminToken" type="password" autocomplete="current-password" placeholder="Mot de passe"><div style="height:10px"></div><button style="width:100%" onclick="login()">OUVRIR LE PANEL</button><div id="loginStatus" class="status">Le mot de passe reste seulement dans cette session du navigateur.</div></section></div>

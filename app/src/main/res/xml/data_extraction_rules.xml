@@ -8,6 +8,8 @@
         <exclude domain="sharedpref" path="barka_pending_payment.xml" />
         <exclude domain="sharedpref" path="barka_account_session.xml" />
         <exclude domain="sharedpref" path="barka_apk_download.xml" />
+        <exclude domain="sharedpref" path="barka_announcements.xml" />
+        <exclude domain="sharedpref" path="barka_home_announcements.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="apk-updates/" />
@@ -17,5 +19,7 @@
         <exclude domain="sharedpref" path="barka_pending_payment.xml" />
         <exclude domain="sharedpref" path="barka_account_session.xml" />
         <exclude domain="sharedpref" path="barka_apk_download.xml" />
+        <exclude domain="sharedpref" path="barka_announcements.xml" />
+        <exclude domain="sharedpref" path="barka_home_announcements.xml" />
     </device-transfer>
 </data-extraction-rules>

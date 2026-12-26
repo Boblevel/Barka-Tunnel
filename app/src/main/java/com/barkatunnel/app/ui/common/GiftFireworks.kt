@@ -6,6 +6,7 @@ import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.drawable.Drawable
 import android.provider.Settings
@@ -42,7 +43,7 @@ object GiftFireworks {
             override fun onViewAttachedToWindow(v: View) = Unit
             override fun onViewDetachedFromWindow(v: View) { animator.cancel() }
         }
-        animator.duration = 850L
+        animator.duration = 1150L
         animator.interpolator = LinearInterpolator()
         animator.addUpdateListener {
             burst.progress = it.animatedValue as Float
@@ -63,26 +64,50 @@ object GiftFireworks {
     private class Burst(val x: Float, val y: Float, val density: Float) : Drawable() {
         var progress = 0f
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
-        private val colors = intArrayOf(0xFF0D63E7.toInt(), 0xFFF59E0B.toInt(), 0xFFEF4444.toInt(), 0xFF22C55E.toInt())
+        private val colors = intArrayOf(0xFF1264DF.toInt(), 0xFFFFBA2C.toInt(), 0xFFE62C50.toInt(),
+            0xFF00BCA0.toInt(), 0xFF9D59F1.toInt())
+        private val sparkle = Path().apply {
+            moveTo(0f, -1f)
+            quadTo(.12f, -.12f, .82f, 0f)
+            quadTo(.12f, .12f, 0f, 1f)
+            quadTo(-.12f, .12f, -.82f, 0f)
+            quadTo(-.12f, -.12f, 0f, -1f)
+            close()
+        }
 
         override fun draw(canvas: Canvas) {
-            for (cluster in 0..2) {
-                val t = ((progress - cluster * 0.12f) / (1f - cluster * 0.12f)).coerceIn(0f, 1f)
+            val pulse = (progress * 3.5f).coerceAtMost(1f)
+            if (pulse < 1f) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (3f - 2f * pulse) * density
+                paint.color = colors[1]
+                paint.alpha = (230 * (1f - pulse)).toInt()
+                canvas.drawCircle(x, y, (12 + 37 * pulse) * density, paint)
+            }
+            paint.style = Paint.Style.FILL
+            // Stagger two fans of ribbons and glints, directed away from the screen edge.
+            val drift = (bounds.width() * .5f - x).coerceIn(-60f * density, 60f * density)
+            for (i in 0 until 38) {
+                val t = (progress - (i % 4) * .038f) / .88f
                 if (t <= 0f || t >= 1f) continue
-                val cx = x + (cluster - 1) * 30f * density
-                val cy = y + (if (cluster == 1) 22f else 6f) * density
-                for (i in 0 until 14) {
-                    val angle = i * 2.0 * PI / 14 + cluster * 0.35
-                    val distance = (12f + 64f * (1f - (1f - t) * (1f - t))) * density
-                    val dx = cos(angle).toFloat()
-                    val dy = sin(angle).toFloat()
-                    val px = cx + dx * distance
-                    val py = cy + dy * distance + 24f * density * t * t
-                    paint.color = colors[(i + cluster) % colors.size]
-                    paint.alpha = (255f * (1f - t)).toInt()
-                    paint.strokeWidth = 2.5f * density
-                    canvas.drawLine(px, py, px - dx * 7f * density, py - dy * 7f * density, paint)
+                val phase = i * 2.399963
+                val reach = (52 + i * 37 % 91) * density
+                val px = x + drift * t + cos(phase).toFloat() * reach * t * (2f - t)
+                val py = y + density * ((-96f + 117f * sin(phase).toFloat()) * t + 294f * t * t)
+                paint.color = colors[i % colors.size]
+                paint.alpha = (255f * ((1f - t) * 2.8f).coerceIn(0f, 1f)).toInt()
+                val saved = canvas.save()
+                canvas.translate(px, py)
+                canvas.rotate(phase.toFloat() * 30f + t * (if (i % 2 == 0) 280f else -345f))
+                if (i % 4 == 0) {
+                    val size = (4f + 6f * sin(PI * t).toFloat()) * density
+                    canvas.scale(size, size)
+                    canvas.drawPath(sparkle, paint)
+                } else {
+                    canvas.scale(density * cos(t * 11f + i), density)
+                    canvas.drawRoundRect(-2.4f, -5.2f, 2.4f, 5.2f, 1.3f, 1.3f, paint)
                 }
+                canvas.restoreToCount(saved)
             }
         }
         override fun setAlpha(alpha: Int) = Unit

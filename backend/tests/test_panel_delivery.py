@@ -48,3 +48,24 @@ def test_stable_download_uses_latest_file(env, tmp_path, monkeypatch):
             assert response.content == payload
             assert 'no-store' in response.headers['cache-control']
             assert response.headers['content-type'] == 'application/vnd.android.package-archive'
+
+
+def test_public_apk_is_one_stream_even_when_parallel_ranges_are_requested(env, tmp_path, monkeypatch):
+    *_, main, _ = env
+    path = tmp_path / 'BarkaTunnel.apk'
+    payload = bytes(range(256)) * 4801
+    path.write_bytes(payload)
+    monkeypatch.setattr(main, 'release_apk_path', lambda: path)
+    url = '/downloads/BarkaTunnel.apk'
+    with client_for(main) as c:
+        head = c.head(url)
+        assert head.status_code == 200 and not head.content
+        assert int(head.headers['content-length']) == len(payload)
+        for offset in (0, len(payload)//3, 2*(len(payload)//3)):
+            result = c.get(url, headers={'Range': f'bytes={offset}-', 'If-Range': '"old"'})
+            assert result.status_code == 200 and result.content == payload
+            assert result.headers['accept-ranges'] == 'none'
+            assert 'content-range' not in result.headers
+            assert 'attachment' in result.headers['content-disposition']
+        path.unlink()
+        assert c.get(url).status_code == 404

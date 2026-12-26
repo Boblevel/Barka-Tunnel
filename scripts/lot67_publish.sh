@@ -31,21 +31,27 @@ scp "${opts[@]}" -P "$port" BarkaTunnel-release.apk scripts/lot49_install_apk.py
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot67_install_backend.py' '$remote/lot67_backend_patch.json'"
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk' '$expected'"
 url="https://api.rhaffservice.com/downloads/BarkaTunnel.apk"
-# Preserve partial bytes between attempts: automatic curl retries restart at zero.
+# Check the same URL as Android. Each attempt must be one complete response.
 expected_size="$(wc -c < BarkaTunnel-release.apk)"
 verified=false
 for attempt in 1 2 3 4 5 6; do
-  printf 'Vérification publique : tentative %s/6 (reprise du fichier partiel).\n' "$attempt"
+  printf 'Vérification publique : tentative %s/6 (fichier entier).\n' "$attempt"
   rc=0
-  curl --fail --silent --show-error --location --continue-at - \
-    --connect-timeout 30 --max-time 300 --max-filesize "$expected_size" \
+  rm -f -- "$private/public.apk" "$private/headers"
+  curl --fail --silent --show-error --dump-header "$private/headers" --header "Accept-Encoding: identity" \
+    --connect-timeout 30 --max-time 420 --max-filesize "$expected_size" \
     --write-out 'Téléchargement public : HTTP=%{http_code} ; débit=%{speed_download} octets/s ; durée=%{time_total}s\n' \
     "$url" --output "$private/public.apk" || rc=$?
   received=0
   if [[ -f "$private/public.apk" ]]; then
     received="$(wc -c < "$private/public.apk")"
   fi
-  if (( received == expected_size )); then
+  if (( rc == 0 && received == expected_size )); then
+    if ! grep -Eiq '^accept-ranges:[[:space:]]*none[[:space:]]*$' "$private/headers" ||
+       grep -Eiq '^content-range:|^accept-ranges:[[:space:]]*bytes' "$private/headers"; then
+      echo 'Le serveur public ne confirme pas le téléchargement en un seul flux.' >&2
+      exit 1
+    fi
     if [[ "$(sha256sum "$private/public.apk" | cut -d ' ' -f 1)" != "$expected" ]]; then
       echo 'Erreur : SHA256 du téléchargement public incorrect.' >&2
       exit 1
@@ -58,10 +64,10 @@ for attempt in 1 2 3 4 5 6; do
     exit 1
   fi
   case "$rc" in
-    5|6|7|18|28|52|55|56) ;; # Transient network errors; retain partial data.
+    5|6|7|18|28|52|55|56) ;; # Retry transient network errors with a fresh file.
     *) echo "Erreur : téléchargement incomplet, curl=$rc, octets=$received/$expected_size." >&2; exit 1 ;;
   esac
-  printf 'Octets conservés : %s/%s.\n' "$received" "$expected_size"
+  printf 'Octets reçus avant interruption : %s/%s.\n' "$received" "$expected_size"
 done
 if [[ "$verified" != true ]]; then
   echo 'Erreur : vérification publique incomplète après six tentatives. APK déjà publié ; intégrité publique non confirmée.' >&2

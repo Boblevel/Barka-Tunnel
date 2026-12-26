@@ -52,7 +52,7 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
 
     fun refresh() {
         if (busy || !home() || activity.isFinishing || activity.isDestroyed) return
-        if (lastCheck?.let { SystemClock.elapsedRealtime() - it < 55_000L } == true) return
+        if (lastCheck?.let { SystemClock.elapsedRealtime() - it < 25_000L } == true) return
         activity.window.decorView.removeCallbacks(retry)
         val request = generation
         val app = activity.applicationContext
@@ -94,7 +94,7 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
         // Keep a failed image eligible for a later sync. Never acknowledge an empty dialog.
         if (item.optBoolean("has_poster") && poster == null) return
         if (!activity.hasWindowFocus()) {
-            lastCheck = null
+            retryLater()
             return
         }
         val dialog = if (poster != null) {
@@ -120,11 +120,11 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
     }
 
     private fun posterDialog(poster: Bitmap, title: String, message: String): Dialog {
-        val dialog = Dialog(activity, android.R.style.Theme_Material_NoActionBar)
+        val dialog = Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar)
         val density = activity.resources.displayMetrics.density
         val margin = (16 * density).toInt()
         val target = (48 * density).toInt()
-        val gap = (8 * density).toInt()
+        val gap = (12 * density).toInt()
         val image = ImageView(activity).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = listOf(title, message).filter { it.isNotBlank() }.joinToString(". ")
@@ -132,19 +132,26 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
         }
         val close = ImageButton(activity).apply {
             contentDescription = activity.getString(R.string.notice_home_close)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(0, 0, 0, 0)
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
             setColorFilter(Color.WHITE)
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xE6162133.toInt())
+                setColor(0xFFD51F35.toInt())
             }
             setOnClickListener { dialog.dismiss() }
         }
         // Fit the complete poster and its separate close target even after a resize.
         val frame = object : FrameLayout(activity) {
+            init {
+                setBackgroundColor(Color.WHITE)
+                fitsSystemWindows = true
+            }
+
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-                val w = View.MeasureSpec.getSize(widthMeasureSpec)
-                val h = View.MeasureSpec.getSize(heightMeasureSpec)
+                val w = View.MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight
+                val h = View.MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom
                 val scale = minOf(
                     (w - 2 * margin).coerceAtLeast(1).toFloat() / poster.width,
                     (h - 2 * margin - target - gap).coerceAtLeast(1).toFloat() / poster.height
@@ -158,8 +165,8 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
                     topMargin = top + target + gap
                 }
                 (close.layoutParams as FrameLayout.LayoutParams).apply {
-                    topMargin = top
-                    marginEnd = ((w - maxOf(pw, target)) / 2).coerceAtLeast(0)
+                    topMargin = margin
+                    marginEnd = margin
                 }
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }
@@ -168,7 +175,7 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
         frame.addView(close, FrameLayout.LayoutParams(target, target, Gravity.TOP or Gravity.END))
         dialog.setContentView(frame)
         dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setBackgroundDrawable(ColorDrawable(Color.WHITE))
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
         }

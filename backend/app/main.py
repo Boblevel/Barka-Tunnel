@@ -1069,18 +1069,50 @@ def download_guide_video():
     return FileResponse(video, media_type="video/mp4", headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
 
-@app.get("/downloads/BarkaTunnel.apk", include_in_schema=False)
+class _PublicApk(Response):
+    """Stream exactly one open file, even if publication replaces its path."""
+    def __init__(self, path):
+        super().__init__()
+        self.path = path
+
+    async def __call__(self, scope, receive, send):
+        from fastapi.responses import StreamingResponse
+        import anyio
+
+        try:
+            stream = await anyio.open_file(self.path, "rb")
+        except FileNotFoundError:
+            return await Response(status_code=404)(scope, receive, send)
+        async with stream:
+            info = os.fstat(stream.fileno())
+            # A mutable URL must not be assembled from independent byte ranges.
+            # Keep ranged downloads available on immutable APKs and videos.
+            headers = {
+                "Content-Length": str(info.st_size),
+                "Content-Disposition": f'attachment; filename="BarkaTunnel-{info.st_mtime_ns:x}.apk"',
+                "Content-Type": "application/vnd.android.package-archive",
+                "Accept-Ranges": "none",
+                "Cache-Control": "no-store, no-cache, max-age=0, must-revalidate, no-transform",
+                "CDN-Cache-Control": "no-store",
+                "X-Content-Type-Options": "nosniff",
+                "X-Accel-Buffering": "no",
+            }
+            if scope["method"] == "HEAD":
+                return await Response(headers=headers)(scope, receive, send)
+
+            async def chunks():
+                while block := await stream.read(512 * 1024):
+                    yield block
+
+            await StreamingResponse(chunks(), headers=headers)(scope, receive, send)
+
+
+@app.api_route("/downloads/BarkaTunnel.apk", methods=["GET", "HEAD"], include_in_schema=False)
 def download_barka_apk():
     target = release_apk_path()
     if not target.is_file():
         raise HTTPException(status_code=404, detail="APK non publié")
-    return FileResponse(
-        target,
-        media_type="application/vnd.android.package-archive",
-        filename="BarkaTunnel.apk",
-        headers={"Cache-Control": "no-store, no-cache, max-age=0, must-revalidate, no-transform",
-                 "CDN-Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
-    )
+    return _PublicApk(target)
 
 
 def _panel_page(html, request):

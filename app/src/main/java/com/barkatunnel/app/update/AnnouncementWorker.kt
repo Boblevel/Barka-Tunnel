@@ -51,7 +51,14 @@ internal object Announcements {
     }
 
     // The in-app panel does not require the system notification permission.
-    fun homeMessages(c: Context): JSONArray = snapshot { BarkaBackendClient(c).announcements() }
+    @Synchronized
+    fun homeMessages(c: Context): JSONArray {
+        val feed = snapshot { BarkaBackendClient(c).announcements() }
+        // Reuse the first foreground response immediately. A denied permission or
+        // a failing notification service must never hide an in-app warning.
+        runCatching { sync(c) { feed } }
+        return feed
+    }
 
     // Serialize periodic and event-driven reads so an older response cannot undo a withdrawal.
     @Synchronized
