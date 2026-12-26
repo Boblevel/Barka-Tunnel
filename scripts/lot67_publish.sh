@@ -52,7 +52,34 @@ digest=$(sha256sum "$bundle" | cut -d ' ' -f1)
 # Lock out a previous receiver still draining its SSH connection. Check the
 # byte count again under lock so a reconnect can never append at a stale offset.
 stage="set -e; umask 077; cd '$remote'; exec 9>upload.lock; flock -w 10 9"
-deadline=$((SECONDS + 1080))
+# Shared budget for all attempts, leaving time for installation and public checks.
+upload_budget=$((36 * 60))
+deadline=$((SECONDS + upload_budget))
+# Run over SSH with stdin reserved for the archive. Retry only when the
+# receiver stalls or the connection breaks, even on a slow, healthy link.
+receiver=$(cat <<'PYTHON'
+import os, select, sys, time
+
+offset, total = map(int, sys.argv[1:])
+with open("upload.part", "ab") as out:
+    if os.fstat(out.fileno()).st_size != offset:
+        sys.exit("Position de reprise modifiée.")
+    count = offset
+    report = time.monotonic() + 30
+    while count < total:
+        if not select.select([0], [], [], 120)[0]:
+            sys.exit("Aucune donnée reçue depuis 120 secondes.")
+        data = os.read(0, min(131072, total - count))
+        if not data:
+            sys.exit("Transfert incomplet.")
+        out.write(data)
+        count += len(data)
+        if time.monotonic() >= report or count == total:
+            out.flush()
+            print(f"Réception VPS {100 * count / total:.1f}% ({count}/{total} octets)", flush=True)
+            report = time.monotonic() + 30
+PYTHON
+)
 stage_ssh() {
   local limit=$1 remaining=$((deadline - SECONDS))
   (( remaining > 0 )) || return 124
@@ -76,7 +103,7 @@ upload_once() {
   printf 'Transfert VPS %d/7 — %d sur %d octets déjà vérifiés.\n' "$attempt" "$offset" "$total"
   if (( offset < total )); then
     tail -c "+$((offset + 1))" "$bundle" |
-      stage_ssh 300 "test \"\$(stat -c %s upload.part)\" = '$offset'; cat >> upload.part" || return 1
+      stage_ssh "$upload_budget" "python3 -c '$receiver' '$offset' '$total'" || return 1
   fi
   # A successful cat alone cannot prove the stream arrived in full.
   stage_ssh 65 "printf '%s  upload.part\\n' '$digest' | sha256sum -c - && tar -xf upload.part && sha256sum -c SHA256SUMS" </dev/null
@@ -84,7 +111,7 @@ upload_once() {
 ready=false
 for attempt in 1 2 3 4 5 6 7; do
   if upload_once; then ready=true; break; fi
-  if (( attempt == 7 || SECONDS >= deadline )); then break; fi
+  if (( attempt == 7 || SECONDS + attempt * 4 >= deadline )); then break; fi
   printf 'Transfert interrompu ou non vérifié. Nouvel essai dans %d s.\n' "$((attempt * 4))" >&2
   sleep "$((attempt * 4))"
 done
