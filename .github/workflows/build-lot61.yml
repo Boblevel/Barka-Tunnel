@@ -202,7 +202,27 @@ jobs:
           BARKA_VPS_PORT: ${{ secrets.BARKA_VPS_PORT }}
           BARKA_VPS_KNOWN_HOSTS: ${{ secrets.BARKA_VPS_KNOWN_HOSTS }}
         run: bash scripts/lot67_publish.sh
+
+  verify_public:
+    name: Vérifier le téléchargement public de l’APK
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/lot67_verify_public.sh
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: BarkaTunnel-APK
+      - name: Comparer le lien public au fichier signé de cette exécution
+        run: bash scripts/lot67_verify_public.sh
       - uses: actions/upload-artifact@v4
         with:
           name: BarkaTunnel-LOT69-VPS
           path: BarkaTunnel-VPS.txt
+          if-no-files-found: error
