@@ -1151,6 +1151,8 @@ class _PublicApk(Response):
     async def __call__(self, scope, receive, send):
         from fastapi.responses import StreamingResponse
         import anyio
+        import re
+        from starlette.datastructures import Headers
 
         try:
             stream = await anyio.open_file(self.path, "rb")
@@ -1158,9 +1160,12 @@ class _PublicApk(Response):
             return await Response(status_code=404)(scope, receive, send)
         async with stream:
             info = os.fstat(stream.fileno())
-            # A mutable URL must not be assembled from independent byte ranges.
-            # Keep ranged downloads available on immutable APKs and videos.
+            # Releases are atomically replaced. Identify the actual open inode.
+            identity = f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
+            tag = '"' + hashlib.sha256(identity.encode("ascii")).hexdigest() + '"'
+            request = Headers(scope=scope)
             headers = {
+                "ETag": tag,
                 "Content-Length": str(info.st_size),
                 "Content-Disposition": f'attachment; filename="BarkaTunnel-{info.st_mtime_ns:x}.apk"',
                 "Content-Type": "application/vnd.android.package-archive",
@@ -1170,14 +1175,35 @@ class _PublicApk(Response):
                 "X-Content-Type-Options": "nosniff",
                 "X-Accel-Buffering": "no",
             }
+            # Browsers still get one complete file. Resume only when explicitly
+            # pinned to this release, never on a bare Range or a stale validator.
+            match = request.get("if-match")
+            if match is not None and match not in (tag, "*"):
+                return await Response(status_code=412, headers={"Cache-Control": "no-store"})(scope, receive, send)
             if scope["method"] == "HEAD":
                 return await Response(headers=headers)(scope, receive, send)
+
+            status = 200
+            if match == tag and "range" in request:
+                segment = re.fullmatch(r"bytes=([0-9]{1,16})-", request["range"])
+                if not segment or int(segment[1]) >= info.st_size:
+                    return await Response(status_code=416, headers={
+                        "Content-Range": f"bytes */{info.st_size}", "Cache-Control": "no-store"
+                    })(scope, receive, send)
+                offset = int(segment[1])
+                await stream.seek(offset)
+                headers.update({
+                    "Accept-Ranges": "bytes",
+                    "Content-Length": str(info.st_size - offset),
+                    "Content-Range": f"bytes {offset}-{info.st_size - 1}/{info.st_size}",
+                })
+                status = 206
 
             async def chunks():
                 while block := await stream.read(512 * 1024):
                     yield block
 
-            await StreamingResponse(chunks(), headers=headers)(scope, receive, send)
+            await StreamingResponse(chunks(), status_code=status, headers=headers)(scope, receive, send)
 
 
 @app.api_route("/downloads/BarkaTunnel.apk", methods=["GET", "HEAD"], include_in_schema=False)

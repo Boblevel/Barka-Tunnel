@@ -15,7 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
-import android.widget.ImageButton
+import android.widget.Button
 import android.widget.ImageView
 import com.barkatunnel.app.backend.BarkaBackendClient
 import org.json.JSONObject
@@ -29,16 +29,21 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
     private var visibleId = 0L
     private var busy = false
     private var generation = 0L
+    private val pollInterval = 10_000L
     private var lastCheck: Long? = null
     private val retry = Runnable { refresh() }
     private var retryDelay = 5_000L
 
-    private fun retryLater() {
-        lastCheck = null
+    private fun schedule(delay: Long) {
         activity.window.decorView.apply {
             removeCallbacks(retry)
-            postDelayed(retry, retryDelay)
+            postDelayed(retry, delay)
         }
+    }
+
+    private fun retryLater() {
+        lastCheck = null
+        schedule(retryDelay)
         retryDelay = minOf(60_000L, retryDelay * 2)
     }
 
@@ -52,7 +57,13 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
 
     fun refresh() {
         if (busy || !home() || activity.isFinishing || activity.isDestroyed) return
-        if (lastCheck?.let { SystemClock.elapsedRealtime() - it < 25_000L } == true) return
+        lastCheck?.let {
+            val remaining = pollInterval - (SystemClock.elapsedRealtime() - it)
+            if (remaining > 0) {
+                schedule(remaining)
+                return
+            }
+        }
         activity.window.decorView.removeCallbacks(retry)
         val request = generation
         val app = activity.applicationContext
@@ -84,6 +95,7 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
 
     private fun display(messages: JSONArray, next: JSONObject?, poster: Bitmap?) {
         lastCheck = SystemClock.elapsedRealtime()
+        schedule(pollInterval)
         if (visible?.isShowing == true) {
             if ((0 until messages.length()).any { messages.optJSONObject(it)?.optLong("id") == visibleId }) return
             visible?.dismiss()
@@ -120,32 +132,36 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
     }
 
     private fun posterDialog(poster: Bitmap, title: String, message: String): Dialog {
-        val dialog = Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar)
+        val dialog = Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar)
         val density = activity.resources.displayMetrics.density
         val margin = (16 * density).toInt()
-        val target = (48 * density).toInt()
         val gap = (12 * density).toInt()
         val image = ImageView(activity).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = listOf(title, message).filter { it.isNotBlank() }.joinToString(". ")
             setImageBitmap(poster)
         }
-        val close = ImageButton(activity).apply {
-            contentDescription = activity.getString(R.string.notice_home_close)
-            scaleType = ImageView.ScaleType.CENTER_INSIDE
+        val close = Button(activity).apply {
+            setText(R.string.notice_home_close)
+            setTextColor(Color.WHITE)
+            setTextSize(15f)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            gravity = Gravity.CENTER
             setPadding(0, 0, 0, 0)
-            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            setColorFilter(Color.WHITE)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFFD51F35.toInt())
+            val shape = GradientDrawable().apply {
+                cornerRadius = 14 * density
+                setColor(0xFF1064DD.toInt())
             }
+            background = android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x44FFFFFF), shape, null
+            )
             setOnClickListener { dialog.dismiss() }
         }
+        val target = maxOf((48 * density).toInt(), close.lineHeight + (16 * density).toInt())
         // Fit the complete poster and its separate close target even after a resize.
         val frame = object : FrameLayout(activity) {
             init {
-                setBackgroundColor(Color.WHITE)
+                setBackgroundColor(Color.TRANSPARENT)
                 fitsSystemWindows = true
             }
 
@@ -162,20 +178,20 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
                 (image.layoutParams as FrameLayout.LayoutParams).apply {
                     width = pw
                     height = ph
-                    topMargin = top + target + gap
+                    topMargin = top
                 }
                 (close.layoutParams as FrameLayout.LayoutParams).apply {
-                    topMargin = margin
-                    marginEnd = margin
+                    width = minOf((180 * density).toInt(), (w - 2 * margin).coerceAtLeast(1))
+                    topMargin = top + ph + gap
                 }
                 super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             }
         }
         frame.addView(image, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-        frame.addView(close, FrameLayout.LayoutParams(target, target, Gravity.TOP or Gravity.END))
+        frame.addView(close, FrameLayout.LayoutParams(1, target, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         dialog.setContentView(frame)
         dialog.window?.apply {
-            setBackgroundDrawable(ColorDrawable(Color.WHITE))
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
         }

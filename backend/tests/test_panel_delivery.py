@@ -69,3 +69,31 @@ def test_public_apk_is_one_stream_even_when_parallel_ranges_are_requested(env, t
             assert 'attachment' in result.headers['content-disposition']
         path.unlink()
         assert c.get(url).status_code == 404
+
+
+def test_resume_requires_current_apk_and_correct_offset(env, tmp_path, monkeypatch):
+    *_, main, _ = env
+    path = tmp_path / "release.apk"
+    payload = bytes(range(256)) * 5000
+    path.write_bytes(payload)
+    monkeypatch.setattr(main, "release_apk_path", lambda: path)
+    url = "/downloads/BarkaTunnel.apk"
+    with client_for(main) as client:
+        full = client.get(url)
+        tag = full.headers["etag"]
+        assert client.head(url).headers["etag"] == tag
+        assert client.get(url, headers={"Range": "bytes=100-"}).content == payload
+        for offset in (1, 524293, len(payload) - 1):
+            req = {"If-Match": tag, "Range": f"bytes={offset}-"}
+            tail = client.get(url, headers=req)
+            assert tail.status_code == 206 and tail.headers["etag"] == tag
+            assert tail.headers["content-range"] == f"bytes {offset}-{len(payload)-1}/{len(payload)}"
+            assert int(tail.headers["content-length"]) == len(payload) - offset
+            assert full.content[:offset] + tail.content == payload
+        for bad in ("bytes=-5", "bytes=1-,6-", f"bytes={len(payload)}-"):
+            assert client.get(url, headers={"If-Match": tag, "Range": bad}).status_code == 416
+        replacement = tmp_path / "new.apk"
+        replacement.write_bytes(payload[::-1])
+        replacement.replace(path)
+        assert client.get(url, headers=req).status_code == 412
+        assert client.get(url).headers["etag"] != tag
