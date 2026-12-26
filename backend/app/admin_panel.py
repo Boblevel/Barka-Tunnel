@@ -188,6 +188,11 @@ let dashboardRefreshing=false;
 async function refreshPage(){
   if(pricingBusy||vpnBusy||dashboardRefreshing)return;
   const page=document.querySelector('.page.active')?.dataset.page||'dashboard';
+  if(page==='update'){
+    if(updatePending||apkUploading||updateSaving)return;
+    try{await loadUpdate()}catch(e){toast(e.message)}
+    return;
+  }
   if(page==='dashboard'){
     dashboardRefreshing=true;
     const buttons=document.querySelectorAll('[onclick="refreshPage()"]');
@@ -209,7 +214,7 @@ function loadPanelSection(name){
  if(['subscriptions','codes','redeem'].includes(name))return loadCodes(name).catch(codeRefreshError);
  if(!['resellers','vpn','update'].includes(name))return;
  if(sectionLoads.has(name)){
-  if(name==='update')loadNotices();
+  if(name==='update'&&!updatePending)void loadNotices();
   return sectionLoads.get(name);
  }
  const get={vpn:loadServices,update:loadUpdate,resellers:loadResellers}[name];
@@ -724,7 +729,7 @@ async function applyServices(onlyId=null){
 }
 let apkUploading=false;
 async function uploadApk(){
- if(apkUploading)return;const f=$('apkFile').files[0];if(!f){alert('Choisis un APK.');return}
+ if(apkUploading||updateSaving)return;const f=$('apkFile').files[0];if(!f){alert('Choisis un APK.');return}
  if(f.size>300*1024*1024){alert('300 Mo maximum.');return}
  apkUploading=true;$('apkUploadButton').disabled=true;
  try{
@@ -738,7 +743,7 @@ async function uploadApk(){
    $('updateStatus').textContent='Téléversement : '+Math.round(offset*100/f.size)+' %';
   }
   $('updateStatus').textContent='Vérification de l’APK…';const result=await api(path+'/finish',{method:'POST'});
-  $('updUrl').value=result.apk_url;$('updCode').value=result.version_code;$('updName').value=result.version_name;$('updInternal').checked=true;$('updateStatus').textContent='APK vérifié : '+result.version_name+' (code '+result.version_code+'). Enregistrez la mise à jour pour publier.';
+  updateEdited=true;$('updUrl').value=result.apk_url;$('updCode').value=result.version_code;$('updName').value=result.version_name;$('updInternal').checked=true;$('updateStatus').textContent='APK vérifié : '+result.version_name+' (code '+result.version_code+'). Enregistrez la mise à jour pour publier.';
  }catch(e){$('updateStatus').textContent=e.message}finally{apkUploading=false;$('apkUploadButton').disabled=false}
 }
 async function loadShareUrl(){try{const d=await api('/v1/share-link');if(!$('shareUrl').dataset.dirty)$('shareUrl').value=d.url}catch(e){$('shareUrlStatus').textContent=e.message}}
@@ -752,13 +757,78 @@ async function saveOrangeIpIndicator(){
  }catch(e){status.textContent='Non enregistré : '+e.message}
  finally{button.disabled=false;toggle.disabled=false}
 }
-async function loadUpdate(){void loadNotices();void loadShareUrl();const u=await api('/v1/admin/app-update');$('orangeIpIndicator').checked=u.orange_ip_indicator_enabled!==false;$('orangeIpIndicator').disabled=false;$('orangeIpSave').disabled=false;$('updEnabled').checked=u.enabled;$('updMandatory').checked=u.mandatory;$('updInternal').checked=u.download_in_app;$('updCode').value=u.latest_version_code;$('updName').value=u.latest_version_name;$('updUrl').value=u.apk_url||APKPURE_URL;$('updMessage').value=u.message;$('updateStatus').textContent='Dernière modification : '+u.updated_at}
-let noticeRead=0;
-async function loadNotices(){
- const seq=++noticeRead,list=$('noticeList');
+let updatePending=false,updateSaving=false,updateEdited=false,orangeEdited=false;
+async function loadUpdate(){
+ if(updatePending||updateSaving)return;
+ updatePending=true;
+ if(!updateEdited)$('updateStatus').textContent='Chargement…';
+ const seq=++noticeRead;
  try{
-  const data=await api('/v1/announcements?include_home=true');
-  if(seq!==noticeRead)return;
+  const data=await api('/v1/admin/app-update/overview');
+  if(data.update){
+   if(seq===noticeRead)renderNotices(data,seq);
+   if(!$('shareUrl').dataset.dirty)$('shareUrl').value=data.share_url||APKPURE_URL;
+  }
+  const u=data.update||data;
+  if(!Number.isInteger(u.latest_version_code))throw Error('Réponse de mise à jour invalide.');
+  if(!orangeEdited){
+   $('orangeIpIndicator').checked=u.orange_ip_indicator_enabled!==false;
+   $('orangeIpIndicator').disabled=false;
+   $('orangeIpSave').disabled=false;
+  }
+  if(!updateEdited&&!updateSaving)applyUpdate(u);
+ }catch(e){
+  if(!updateEdited)$('updateStatus').textContent='Chargement impossible. Réessayez.';
+  throw e;
+ }finally{updatePending=false}
+}
+function applyUpdate(u){$('updEnabled').checked=u.enabled;
+ $('updMandatory').checked=u.mandatory;$('updInternal').checked=u.download_in_app;$('updCode').value=u.latest_version_code;$('updName').value=u.latest_version_name;$('updUrl').value=u.apk_url||APKPURE_URL;$('updMessage').value=u.message;$('updateStatus').textContent='Dernière modification : '+u.updated_at}
+let noticeRead=0,noticePending=null,previewObserver;
+const noticeImages=new Map();
+function rememberImage(id,promise){
+ noticeImages.set(id,promise);
+ if(noticeImages.size>6)noticeImages.delete(noticeImages.keys().next().value);
+}
+function previewNotice(img,seq){
+ const id=Number(img.dataset.notice);
+ let image=noticeImages.get(id);
+ if(!image){
+  image=api('/v1/announcements/'+id+'/poster',{priority:'low'}).then(data=>{
+   if(!data.poster)throw Error();
+   return data.poster;
+  });
+  rememberImage(id,image);
+ }
+ image.then(poster=>{
+  if(seq===noticeRead)img.src='data:image/png;base64,'+poster;
+ }).catch(()=>{
+  if(noticeImages.get(id)===image)noticeImages.delete(id);
+  img.alt='Aperçu indisponible';
+ });
+}
+function loadNotices(force=false){
+ if(!force&&noticePending)return noticePending;
+ const seq=++noticeRead;
+ const read=api('/v1/announcements?include_home=true').then(data=>{
+  if(seq===noticeRead)renderNotices(data,seq);
+ }).catch(()=>{if(seq===noticeRead)$('noticeList').textContent='Chargement des annonces impossible.'})
+ .finally(()=>{if(noticePending===read)noticePending=null});
+ noticePending=read;
+ return read;
+}
+function renderNotices(data,seq){
+  const list=$('noticeList');
+  previewObserver?.disconnect();
+  previewObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+   if(seq!==noticeRead)return;
+   for(const e of entries)if(e.isIntersecting){
+    previewObserver.unobserve(e.target);
+    previewNotice(e.target,seq);
+   }
+  },{rootMargin:'180px'}):null;
+  const active=new Set(data.messages.filter(item=>item.has_poster).map(item=>item.id));
+  for(const id of noticeImages.keys())if(!active.has(id))noticeImages.delete(id);
   list.replaceChildren();
   if(!data.messages.length)list.textContent='Aucune annonce en cours.';
   for(const item of data.messages.slice().reverse()){
@@ -771,9 +841,8 @@ async function loadNotices(){
     preview.alt='Affiche de l’annonce';
     preview.style.cssText='display:block;max-width:100%;max-height:210px;margin:8px auto';
     card.append(preview);
-    api('/v1/announcements/'+item.id+'/poster').then(data=>{
-     if(seq===noticeRead)preview.src='data:image/png;base64,'+data.poster;
-    }).catch(()=>{preview.alt='Aperçu indisponible'});
+    preview.dataset.notice=item.id;preview.decoding='async';
+    if(previewObserver)previewObserver.observe(preview);else previewNotice(preview,seq);
    }
    const again=document.createElement('button');
    again.type=button.type='button';again.textContent='REPUBLIER';
@@ -784,17 +853,20 @@ async function loadNotices(){
       'Retirer cette annonce ?'+(item.has_poster?' Son image sera également supprimée du serveur.':'')))return;
     again.disabled=button.disabled=true;
     try{
-     await api('/v1/admin/announcements/'+item.id+(repost?'/republish':''),{method:repost?'POST':'DELETE'});
+     $('noticeStatus').textContent=repost?'Republication en cours…':'Retrait en cours…';
+     const result=await api('/v1/admin/announcements/'+item.id+(repost?'/republish':''),{method:repost?'POST':'DELETE'});
+     const cached=noticeImages.get(item.id);
+     noticeImages.delete(item.id);
+     if(repost&&result.id&&cached)rememberImage(result.id,cached);
      $('noticeStatus').textContent=repost?'Annonce republiée.':'Annonce retirée.';
     }catch(e){$('noticeStatus').textContent=e.message}
-    finally{await loadNotices()}
+    finally{void loadNotices(true)}
    }
    again.onclick=()=>change(true);button.onclick=()=>change(false);
    const actions=document.createElement('div');
    actions.style.cssText='display:flex;gap:8px;flex-wrap:wrap';actions.append(again,button);
    card.append(actions);list.appendChild(card);
   }
- }catch(e){if(seq===noticeRead)list.textContent='Chargement des annonces impossible.'}
 }
 let pendingNotice,posterData='',posterVersion=0;
 function noticeMode(){
@@ -881,12 +953,13 @@ async function publishNotice(){
    if(!result.id)throw Error();
    info.textContent='Annonce publiée. Réception à la prochaine synchronisation.';
    t.value=m.value='';$('noticeHome').checked=$('noticePhoto').checked=false;
-   noticeMode();pendingNotice=null;void loadNotices();
+   if(photo)rememberImage(result.id,Promise.resolve(payload.poster));
+   noticeMode();pendingNotice=null;void loadNotices(true);
  }catch{info.textContent='Publication non confirmée. Réessayez sans modifier l’annonce.'}
  finally{fields.forEach(field=>field.disabled=false)}
 }
-async function saveUpdate(){const body={download_in_app:$('updInternal').checked,enabled:$('updEnabled').checked,mandatory:$('updMandatory').checked,latest_version_code:Number($('updCode').value||1),latest_version_name:$('updName').value.trim(),apk_url:$('updUrl').value.trim(),message:$('updMessage').value.trim()};try{const u=await api('/v1/admin/app-update',{method:'POST',body:JSON.stringify(body)});$('updUrl').value=u.apk_url||APKPURE_URL;$('updateStatus').innerHTML='<span class="ok">Mise à jour enregistrée • '+esc(u.updated_at)+'</span>'}catch(e){$('updateStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}
-async function removeUpdate(){if(!confirm('Retirer la mise à jour ? Les utilisateurs ne recevront plus ce message ni cette notification.'))return;try{const u=await api('/v1/admin/app-update',{method:'DELETE'});$('updEnabled').checked=u.enabled;$('updMandatory').checked=u.mandatory;$('updInternal').checked=u.download_in_app;$('updateStatus').innerHTML='<span class="ok">Mise à jour retirée • '+esc(u.updated_at)+'</span>'}catch(e){$('updateStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}}
+async function saveUpdate(){if(updatePending){toast('Chargement en cours…');return}if(updateSaving||apkUploading)return;const body={download_in_app:$('updInternal').checked,enabled:$('updEnabled').checked,mandatory:$('updMandatory').checked,latest_version_code:Number($('updCode').value||1),latest_version_name:$('updName').value.trim(),apk_url:$('updUrl').value.trim(),message:$('updMessage').value.trim()};updateSaving=true;$('updateStatus').textContent='Enregistrement en cours…';try{const u=await api('/v1/admin/app-update',{method:'POST',body:JSON.stringify(body)});updateEdited=false;$('updUrl').value=u.apk_url||APKPURE_URL;$('updateStatus').innerHTML='<span class="ok">Mise à jour enregistrée • '+esc(u.updated_at)+'</span>'}catch(e){$('updateStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}finally{updateSaving=false}}
+async function removeUpdate(){if(updatePending){toast('Chargement en cours…');return}if(updateSaving||apkUploading||!confirm('Retirer la mise à jour ? Les utilisateurs ne recevront plus ce message ni cette notification.'))return;updateSaving=true;$('updateStatus').textContent='Retrait en cours…';try{const u=await api('/v1/admin/app-update',{method:'DELETE'});$('updEnabled').checked=u.enabled;$('updMandatory').checked=u.mandatory;$('updInternal').checked=u.download_in_app;$('updateStatus').innerHTML='<span class="ok">Mise à jour retirée • '+esc(u.updated_at)+'</span>'}catch(e){$('updateStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}finally{updateSaving=false}}
 
 const pricingKeys=['24h','1w','2w','1m','3m','reseller_1m','reseller_2m'];
 const pricingLabels={'24h':'24 heures','1w':'1 semaine','2w':'2 semaines','1m':'1 mois','3m':'3 mois'};
@@ -995,7 +1068,14 @@ async function savePricing(onlyKey=null){
 
 $('resellerExpiry').value=localDateTime().slice(0,10)+'T00:00';
 
-if(TOKEN){$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');refreshAll().then(restorePanelView).catch(()=>logout())}
+document.querySelector('.page[data-page="update"]').addEventListener('input',e=>{
+ if(e.target.id.startsWith('upd')){
+  updateEdited=true;
+  if(updatePending)$('updateStatus').textContent='Modifications non enregistrées.';
+ }
+ if(e.target.id==='orangeIpIndicator')orangeEdited=true;
+});
+if(TOKEN){$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');restorePanelView();refreshAll().catch(()=>logout())}
 setInterval(()=>{if(TOKEN&&!document.hidden)refreshSuggestionBadge().catch(()=>{})},15000);
 setInterval(()=>{
  if(!TOKEN||document.hidden)return;

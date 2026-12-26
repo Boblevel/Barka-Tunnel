@@ -142,10 +142,14 @@ async function api(path,opt={}){const headers={'Accept':'application/json',...(o
 function toggleMenu(force){const app=$('app');if(!app)return;const next=typeof force==='boolean'?force:!app.classList.contains('menu-open');app.classList.toggle('menu-open',next)}
 function showPage(name,btn){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const meta=pageMeta[name]||pageMeta.dashboard;$('topTitle').textContent=meta[0];$('topSubtitle').textContent=meta[1];toggleMenu(false);window.scrollTo({top:0,behavior:'smooth'})}
 function showLoggedIn(on){$('loginCard').classList.toggle('hidden',on);$('app').classList.toggle('hidden',!on)}
-async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);const username=$('username').value.trim(),password=$('password').value;if(!username||!password)return;loginBusy=true;$('loginStatus').innerHTML='<div class="status">Connexion…</div>';try{const d=await api('/v1/reseller/login',{method:'POST',body:JSON.stringify({username,password})});lastQuota=null;TOKEN=d.token;sessionStorage.setItem('barka_reseller_token',TOKEN);$('password').value='';$('loginStatus').innerHTML='';showLoggedIn(true);await refreshAll()}catch(e){$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}finally{loginBusy=false}}
+async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);const username=$('username').value.trim(),password=$('password').value;if(!username||!password)return;loginBusy=true;$('loginStatus').innerHTML='<div class="status">Connexion…</div>';try{const d=await api('/v1/reseller/login',{method:'POST',body:JSON.stringify({username,password})});lastQuota=null;TOKEN=d.token;sessionStorage.setItem('barka_reseller_token',TOKEN);$('password').value='';$('loginStatus').innerHTML='';showLoggedIn(true);await refreshAll(d.account)}catch(e){$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}finally{loginBusy=false}}
 async function logout(){++codeGeneration;++accountGeneration;++quotaGeneration;loadingCodes=quotaPending=false;latestCodes=[];renderCodes();renderRecentCodes();clearPanelView();try{if(TOKEN)await api('/v1/reseller/logout',{method:'POST'})}catch{}TOKEN='';sessionStorage.removeItem('barka_reseller_token');showLoggedIn(false);toggleMenu(false)}
-async function refreshAll(){
+async function refreshAll(loginAccount){
  const token=TOKEN, id=++accountGeneration;
+ if(loginAccount?.username && loginAccount.expires_at){
+  renderAccount(loginAccount);
+  return loadCodesAndStats();
+ }
  return Promise.all([loadCodesAndStats(),api('/v1/reseller/account').then(data=>{
   if(token===TOKEN&&id===accountGeneration)renderAccount(data)
  }).catch(e=>{if(token===TOKEN&&id===accountGeneration&&e.status!==401)alert(e.message)})])
@@ -205,7 +209,7 @@ async function setCodeFrozen(code,frozen){
   catch(e){alert(e.message)}finally{codeStateBusy.delete(code)}
 }
 async function deleteCode(code){if(!confirm('Supprimer ce code ? S’il est déjà utilisé, son temps restant sera retiré.'))return;try{const d=await api('/v1/reseller/codes/delete',{method:'POST',body:JSON.stringify({code})});if(!d.success)throw new Error(d.message);['subscriptionResult','testResult'].forEach(id=>{const el=$(id);if((el.dataset.code||'')===code){el.classList.add('hidden');el.dataset.code=''}});await loadCodesAndStats()}catch(e){alert(e.message)}}
-async function restore(){if(!TOKEN)return;showLoggedIn(true);await refreshAll();restorePanelView()}
+async function restore(){if(!TOKEN)return;showLoggedIn(true);restorePanelView();await refreshAll()}
 setInterval(()=>{if(TOKEN&&!document.hidden&&!loadingCodes)loadCodesAndStats().catch(()=>{})},60000);
 restore();
 

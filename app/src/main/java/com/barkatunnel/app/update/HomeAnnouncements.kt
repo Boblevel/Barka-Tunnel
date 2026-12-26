@@ -2,15 +2,21 @@ package com.barkatunnel.app.update
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.os.SystemClock
 import android.util.Base64
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageButton
 import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
 import com.barkatunnel.app.backend.BarkaBackendClient
 import org.json.JSONObject
 import com.barkatunnel.app.R
@@ -19,7 +25,7 @@ import org.json.JSONArray
 /** Only live notices are eligible. Persist the display cursor separately from Android notifications. */
 internal class HomeAnnouncements(private val activity: Activity, private val home: () -> Boolean) {
     private val prefs = activity.getSharedPreferences("barka_home_announcements", Context.MODE_PRIVATE)
-    private var visible: AlertDialog? = null
+    private var visible: Dialog? = null
     private var visibleId = 0L
     private var busy = false
     private var generation = 0L
@@ -91,15 +97,15 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
             lastCheck = null
             return
         }
-        val dialog = AlertDialog.Builder(activity)
-            .setTitle(item.optString("title"))
-            .apply {
-                val message = item.optString("message")
-                if (poster == null) setMessage(message)
-                else setView(posterView(poster, item.getString("title"), message))
-            }
-            .setPositiveButton(R.string.notice_home_close, null)
-            .create()
+        val dialog = if (poster != null) {
+            posterDialog(poster, item.optString("title"), item.optString("message"))
+        } else {
+            AlertDialog.Builder(activity)
+                .setTitle(item.optString("title"))
+                .setMessage(item.optString("message"))
+                .setPositiveButton(R.string.notice_home_close, null)
+                .create()
+        }
         dialog.setOnDismissListener {
             if (visible === dialog) {
                 visible = null
@@ -113,24 +119,60 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
         prefs.edit().putLong("last", visibleId).apply()
     }
 
-    private fun posterView(poster: Bitmap, title: String, message: String): ScrollView {
-        val padding = (16 * activity.resources.displayMetrics.density).toInt()
-        val content = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(padding, padding, padding, padding)
-            addView(ImageView(activity).apply {
-                adjustViewBounds = true
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                contentDescription = title
-                setImageBitmap(poster)
-            }, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-            if (message.isNotBlank()) addView(TextView(activity).apply {
-                text = message
-                textSize = 16f
-                setPadding(0, padding, 0, 0)
-            })
+    private fun posterDialog(poster: Bitmap, title: String, message: String): Dialog {
+        val dialog = Dialog(activity, android.R.style.Theme_Material_NoActionBar)
+        val density = activity.resources.displayMetrics.density
+        val margin = (16 * density).toInt()
+        val target = (48 * density).toInt()
+        val gap = (8 * density).toInt()
+        val image = ImageView(activity).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = listOf(title, message).filter { it.isNotBlank() }.joinToString(". ")
+            setImageBitmap(poster)
         }
-        return ScrollView(activity).apply { addView(content) }
+        val close = ImageButton(activity).apply {
+            contentDescription = activity.getString(R.string.notice_home_close)
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            setColorFilter(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xE6162133.toInt())
+            }
+            setOnClickListener { dialog.dismiss() }
+        }
+        // Fit the complete poster and its separate close target even after a resize.
+        val frame = object : FrameLayout(activity) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val w = View.MeasureSpec.getSize(widthMeasureSpec)
+                val h = View.MeasureSpec.getSize(heightMeasureSpec)
+                val scale = minOf(
+                    (w - 2 * margin).coerceAtLeast(1).toFloat() / poster.width,
+                    (h - 2 * margin - target - gap).coerceAtLeast(1).toFloat() / poster.height
+                )
+                val pw = (poster.width * scale).toInt().coerceAtLeast(1)
+                val ph = (poster.height * scale).toInt().coerceAtLeast(1)
+                val top = ((h - ph - target - gap) / 2).coerceAtLeast(0)
+                (image.layoutParams as FrameLayout.LayoutParams).apply {
+                    width = pw
+                    height = ph
+                    topMargin = top + target + gap
+                }
+                (close.layoutParams as FrameLayout.LayoutParams).apply {
+                    topMargin = top
+                    marginEnd = ((w - maxOf(pw, target)) / 2).coerceAtLeast(0)
+                }
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            }
+        }
+        frame.addView(image, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        frame.addView(close, FrameLayout.LayoutParams(target, target, Gravity.TOP or Gravity.END))
+        dialog.setContentView(frame)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+        }
+        return dialog
     }
 }
 

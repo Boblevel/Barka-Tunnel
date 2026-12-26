@@ -1016,6 +1016,22 @@ def admin_app_update_get():
     return get_app_update_admin()
 
 
+@app.get("/v1/admin/app-update/overview", dependencies=[Depends(require_admin)])
+def admin_update_overview(response: Response):
+    # Serve metadata only. Avoid taking the writer lock to read the sharing URL.
+    response.headers["Cache-Control"] = "no-store"
+    cx = connect()
+    try:
+        row = cx.execute("SELECT value FROM admin_state WHERE key='app_share_url'").fetchone()
+    finally:
+        cx.close()
+    return {
+        "update": AppUpdateAdminResponse.model_validate(get_app_update_admin()),
+        "share_url": row["value"] if row else None,
+        "messages": read_announcements(response, include_home=True)["messages"],
+    }
+
+
 @app.post(
     "/v1/admin/app-update/orange-ip-indicator",
     response_model=OrangeIpIndicatorSettings,
@@ -1062,15 +1078,31 @@ def download_barka_apk():
         target,
         media_type="application/vnd.android.package-archive",
         filename="BarkaTunnel.apk",
-        headers={"Cache-Control": "no-cache"},
+        headers={"Cache-Control": "no-store, no-cache, max-age=0, must-revalidate, no-transform",
+                 "CDN-Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
     )
 
 
+def _panel_page(html, request):
+    # Compress only static markup. No user data is stored here.
+    encoding = request.headers.get("accept-encoding", "") if request else ""
+    if any(token.strip().lower() == "gzip" for token in encoding.split(",")):
+        return _panel_gzip[html], {"Vary": "Accept-Encoding", "Content-Encoding": "gzip"}
+    return html, {"Vary": "Accept-Encoding"}
+
+
+import gzip
+_panel_gzip = {html: gzip.compress(html.encode("utf-8"), compresslevel=5, mtime=0)
+               for html in (ADMIN_PANEL_HTML, RESELLER_PANEL_HTML)}
+
+
 @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
-def admin_panel():
+def admin_panel(request: Request = None):
+    content, encoding = _panel_page(ADMIN_PANEL_HTML, request)
     return HTMLResponse(
-        ADMIN_PANEL_HTML,
+        content,
         headers={
+            **encoding,
             "Cache-Control": "no-store, max-age=0",
             "Pragma": "no-cache",
             "X-Content-Type-Options": "nosniff",
@@ -1129,10 +1161,12 @@ def import_custom_share(body: CustomLookup, response: Response):
 
 
 @app.get("/reseller", response_class=HTMLResponse, include_in_schema=False)
-def reseller_panel():
+def reseller_panel(request: Request = None):
+    content, encoding = _panel_page(RESELLER_PANEL_HTML, request)
     return HTMLResponse(
-        RESELLER_PANEL_HTML,
+        content,
         headers={
+            **encoding,
             "Cache-Control": "no-store, max-age=0",
             "Pragma": "no-cache",
             "X-Content-Type-Options": "nosniff",

@@ -30,7 +30,7 @@ trap cleanup_upload EXIT
 scp "${opts[@]}" -P "$port" BarkaTunnel-release.apk scripts/lot49_install_apk.py scripts/lot67_install_backend.py scripts/lot67_backend_patch.json "$host:$remote/"
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot67_install_backend.py' '$remote/lot67_backend_patch.json'"
 ssh "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot49_install_apk.py' '$remote/BarkaTunnel-release.apk' '$expected'"
-url="https://api.rhaffservice.com/downloads/BarkaTunnel.apk?build=$GITHUB_SHA"
+url="https://api.rhaffservice.com/downloads/BarkaTunnel.apk"
 # Preserve partial bytes between attempts: automatic curl retries restart at zero.
 expected_size="$(wc -c < BarkaTunnel-release.apk)"
 verified=false
