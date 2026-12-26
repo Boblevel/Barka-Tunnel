@@ -33,21 +33,29 @@ for attempt in 1 2 3; do
 done
 [[ -n "$remote" ]] || { echo "Dossier temporaire VPS inaccessible. Publication arrêtée." >&2; exit 1; }
 cleanup_upload() {
-  timeout -k 5 40 ssh -T "${opts[@]}" -p "$port" "$host" "cd '$remote' && rm -f -- upload.part upload.lock SHA256SUMS lot67_install_backend.py lot67_backend_patch.json lot49_install_apk.py BarkaTunnel-release.apk && rmdir '$remote'" ||
+  timeout -k 5 40 ssh -T "${opts[@]}" -p "$port" "$host" "cd '$remote' && rm -f -- upload.part upload.lock apk.plan apk.bytes SHA256SUMS lot67_install_backend.py lot67_backend_patch.json lot49_install_apk.py BarkaTunnel-release.apk && rmdir '$remote'" ||
     echo "Nettoyage du dossier temporaire VPS non confirmé." >&2
   rm -rf -- "$private"
 }
 trap cleanup_upload EXIT
 
-# Bundle only the four release files. No credentials or build directory.
+# Inventory the live APK read-only. If unavailable, send all bytes.
+helper=scripts/lot67_apk_delta.py
+if ! timeout -k 5 60 ssh -T "${opts[@]}" -p "$port" "$host" "cd '$remote' && python3 - index" < "$helper" > "$private/index.json"; then
+  echo "Index APK indisponible. Transfert complet." >&2
+  printf '{}\n' > "$private/index.json"
+fi
+python3 "$helper" prepare "$private"
+# No credentials, index or build directory in the upload.
 files=(lot49_install_apk.py lot67_install_backend.py lot67_backend_patch.json)
-bundle="$private/upload.tar"
+bundle="$private/upload.tar.gz"
 {
   printf '%s  BarkaTunnel-release.apk\n' "$expected"
   (cd scripts && sha256sum "${files[@]}")
 } > "$private/SHA256SUMS"
-tar -cf "$bundle" BarkaTunnel-release.apk -C "$private" SHA256SUMS -C "$PWD/scripts" "${files[@]}"
+tar -czf "$bundle" -C "$private" SHA256SUMS apk.plan apk.bytes -C "$PWD/scripts" "${files[@]}"
 total=$(stat -c %s "$bundle")
+printf 'Archive à transférer : %d octets.\n' "$total"
 digest=$(sha256sum "$bundle" | cut -d ' ' -f1)
 # Lock out a previous receiver still draining its SSH connection. Check the
 # byte count again under lock so a reconnect can never append at a stale offset.
@@ -106,7 +114,7 @@ upload_once() {
       stage_ssh "$upload_budget" "python3 -c '$receiver' '$offset' '$total'" || return 1
   fi
   # A successful cat alone cannot prove the stream arrived in full.
-  stage_ssh 65 "printf '%s  upload.part\\n' '$digest' | sha256sum -c - && tar -xf upload.part && sha256sum -c SHA256SUMS" </dev/null
+  stage_ssh 65 "printf '%s  upload.part\\n' '$digest' | sha256sum -c - && tar -xzf upload.part && python3 - restore && sha256sum -c SHA256SUMS" < "$helper"
 }
 ready=false
 for attempt in 1 2 3 4 5 6 7; do
@@ -116,6 +124,9 @@ for attempt in 1 2 3 4 5 6 7; do
   sleep "$((attempt * 4))"
 done
 if [[ "$ready" != true ]]; then
+  if (( SECONDS + attempt * 4 >= deadline )); then
+    echo "Budget de transfert épuisé après $upload_budget secondes maximum." >&2
+  fi
   echo "Transfert VPS non validé. Aucun installateur lancé." >&2
   exit 1
 fi
