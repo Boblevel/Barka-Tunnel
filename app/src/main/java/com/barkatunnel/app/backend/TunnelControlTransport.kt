@@ -36,6 +36,28 @@ internal object TunnelControlTransport {
             .build()
     }
 
+    // Best-effort TLS warm-up only. No code, device ID or session is sent.
+    fun prepareActivation(socksPort: Int?) {
+        val client = if (socksPort == null) checkoutClient else clientFor(socksPort)
+        val request = Request.Builder().url(BarkaBackendClient.BASE_URL + "/health")
+            .header("Cache-Control", "no-store").build()
+        val call = client.newCall(request)
+        call.timeout().timeout(4, TimeUnit.SECONDS)
+        call.execute().use { response ->
+            if (response.isSuccessful) response.body?.source()?.request(4097L)
+        }
+    }
+
+    fun directActivation(payload: JSONObject): JSONObject {
+        return try {
+            JSONObject(requestText(BarkaBackendClient.BASE_URL + "/v1/activation/redeem", payload, null))
+        } catch (error: BarkaBackendException) {
+            throw error
+        } catch (_: Exception) {
+            throw BarkaBackendException("Connectez-vous à un réseau, puis réessayez.")
+        }
+    }
+
     fun directCheckout(path: String, payload: JSONObject?): JSONObject {
         require(if (payload == null) path == "/v1/pricing" else path in checkoutPosts)
         return try {

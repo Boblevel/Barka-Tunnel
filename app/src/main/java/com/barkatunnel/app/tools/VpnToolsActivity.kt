@@ -105,13 +105,13 @@ class VpnToolsActivity : AppCompatActivity() {
             if (!speedConnectionAlive()) { status.setText(R.string.speed_network_error); return }
             val test = VpnSpeedTest(port, ::speedConnectionAlive)
             speed = test; val token = ++generation
-            value.text = "0.00 Mbps"; progress.visibility = View.VISIBLE
+            value.text = "…"; progress.visibility = View.VISIBLE
             Thread {
                 try {
                     test.run { stage, mbps, details -> runOnUiThread {
                         if (token == generation && !isDestroyed) {
                             status.text = getString(stage) + "\n" + details
-                            value.text = String.format(java.util.Locale.getDefault(), "%.2f Mbps", mbps)
+                            value.text = if (mbps <= 0) "…" else String.format(java.util.Locale.getDefault(), "%.2f Mbps", mbps)
                         }
                     } }
                     runOnUiThread { if (token == generation && !isDestroyed) {
@@ -139,6 +139,7 @@ class VpnToolsActivity : AppCompatActivity() {
         generation++; speed?.close(); speed = null
         if (isShare) stopService(Intent(this, VpnShareService::class.java))
         progress.visibility = View.GONE; addresses.isEnabled = true
+        if (!isShare) value.text = "—"
         status.text = message; action.setText(R.string.tools_start)
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }

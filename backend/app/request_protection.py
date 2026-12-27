@@ -9,11 +9,15 @@ from .config import settings
 from .db import transaction
 
 
-def consume_limits(limits, now=None):
+def consume_limits(limits, now=None, *, activation_device=None):
     now = int(time.time()) if now is None else now
     retry = 0
     with transaction() as cx:
         cx.execute('CREATE TABLE IF NOT EXISTS security_rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL, expires INTEGER NOT NULL)')
+        if activation_device is not None:
+            from .moderation import app_blocked
+            if app_blocked(cx, activation_device):
+                raise HTTPException(403, 'Accès suspendu. Contact : barkatunnel@gmail.com')
         cx.execute('DELETE FROM security_rate_limits WHERE expires <= ?', (now,))
         for scope, identity, maximum, seconds in limits:
             key = hashlib.sha256((scope + ':' + identity).encode()).hexdigest()
@@ -74,6 +78,12 @@ async def protect_request(request: Request):
 
 
 def _check_body(body, path, field, maximum, seconds):
+    # Keep the IP check before reading the body. Validate moderation and
+    # charge the same device limit in a single transaction before redemption.
+    if path == '/v1/activation/redeem' and isinstance(body, dict) and isinstance(body.get('device_id'), str):
+        device = body['device_id']
+        consume_limits([(path + ':identity', device, maximum, seconds)], activation_device=device.strip())
+        return
     if isinstance(body, dict) and isinstance(body.get('device_id'), str):
         from .moderation import app_blocked
         with transaction() as cx:

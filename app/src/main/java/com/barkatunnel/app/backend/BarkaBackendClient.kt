@@ -398,6 +398,7 @@ class BarkaBackendClient(context: Context) {
                 throw BarkaBackendException(cleanMessage(message))
             }
         }
+        if (path == "/v1/activation/redeem") return TunnelControlTransport.directActivation(payload)
         if (path in TunnelControlTransport.checkoutPosts) return TunnelControlTransport.directCheckout(path, payload)
         val connection = (URL(BASE_URL + path).openConnection() as HttpURLConnection)
         try {

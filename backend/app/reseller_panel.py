@@ -117,26 +117,68 @@ function creationDate(v){if(!v)return '—';const d=new Date(v);if(Number.isNaN(
 
 const IS_RESELLER=true;
 
-let codeGeneration=0, accountGeneration=0, loadingCodes=false, lastOverview=0;
-function syncReseller(page,force=false){
- if(!TOKEN||document.hidden||loadingCodes||generationBusy)return;
- if(page==='dashboard'||page==='codes'){
-  if(force||Date.now()-lastOverview>5000)void loadCodesAndStats(true);
- }else if(force||Date.now()-lastOverview>3000)void refreshQuota();
+const listLimit={code:60,subscription:60};
+function listFiltered(key){
+ return !!($(key+'Search').value.trim()||$(key+'Status').value);
 }
-async function loadAllCodes(path,current,first){
- const rows=[];
- for(let offset=0;current();offset+=200){
-  const page=offset===0&&first?first:await api(path+'?limit=200&offset='+offset);
-  if(!current())return;
-  rows.push(...page);
-  const complete=page.length<200;
-  if(!offset||complete){
-   latestCodes=rows.slice();renderCodes();renderRecentCodes();
-   if(!complete)$('codeCount').textContent+=' · chargement…';
-  }
-  if(complete)return;
+function listTarget(key){
+ return listFiltered(key)?Infinity:listLimit[key];
+}
+function showListMore(key,more){
+ const container=$(key==='subscription'?'subscriptions':'codes');
+ let button=$(key+'More');
+ if(!button){
+  button=document.createElement('button');button.type='button';button.id=key+'More';
+  button.className='secondary';button.textContent='AFFICHER PLUS';
+  button.style.marginTop='12px';container.after(button);
+  button.onclick=()=>{
+   if(button.disabled)return;
+   listLimit[key]+=100;button.disabled=true;
+   reloadList(key).finally(()=>{button.disabled=false});
+  };
  }
+ button.dataset.complete=more?'0':'1';
+ button.hidden=!more;button.style.display=more?'':'none';
+}
+function watchList(key){
+ let timer;
+ const changed=()=>{
+  clearTimeout(timer);
+  const button=$(key+'More');
+  if(button&&button.dataset.complete==='1')return;
+  if(button)button.style.display=listFiltered(key)?'none':'';
+  const state=$(key==='subscription'?'codeFreshness':'syncState');
+  if(state)state.textContent='Recherche dans tous les codes…';
+  timer=setTimeout(()=>{
+   if(TOKEN&&document.querySelector('.page.active')?.dataset.page===(key==='subscription'?'subscriptions':'codes'))
+    void reloadList(key);
+  },320);
+ };
+ $(key+'Search').addEventListener('input',changed);
+ $(key+'Status').addEventListener('change',changed);
+}
+let listView='',codeGeneration=0, accountGeneration=0, loadingCodes=false, lastOverview=0;
+document.addEventListener('DOMContentLoaded',()=>watchList('code'));
+function reloadList(){return loadCodesAndStats()}
+function syncReseller(page,force=false){
+ if(!TOKEN||document.hidden||generationBusy)return;
+ if(page==='dashboard'||page==='codes'){
+  if(listView!==page||(!loadingCodes&&(force||Date.now()-lastOverview>5000)))void loadCodesAndStats(true);
+ }else if(!loadingCodes&&(force||Date.now()-lastOverview>3000))void refreshQuota();
+}
+async function loadAllCodes(path,current,first,cap){
+ const rows=first.slice();
+ while(current()&&rows.length<=cap&&rows.length%200===0&&rows.length){
+  const limit=Math.min(200,cap+1-rows.length);
+  const page=await api(path+'?limit='+limit+'&offset='+rows.length);
+  if(!current())return;
+  if(!Array.isArray(page))throw Error('Réponse du panel incomplète.');
+  rows.push(...page);
+  if(page.length<limit)break;
+ }
+ if(!current())return;
+ latestCodes=rows.slice(0,cap);renderCodes();renderRecentCodes();
+ showListMore('code',rows.length>cap);
 }
 function codeMatches(c,q,st,redeem=false){return (!st||c.status===st)&&(!q||(redeem?[c.code,c.status]:[c.code,c.plan_id,planLabel(c.plan_id),c.status,statusLabel(c.status),c.code_type]).some(v=>String(v||'').toLowerCase().includes(q)))}
 let bulkBusy=false;
@@ -178,7 +220,16 @@ async function api(path,opt={}){const headers={'Accept':'application/json',...(o
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  let r,d={};
  try{
-  r=await fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});
+  const read=()=>fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});
+  const session=TOKEN;
+  const safe=(opt.method||'GET')==='GET'&&!opt.body;
+  try{r=await read()}catch(err){if(!safe||controller.signal.aborted||!(err instanceof TypeError))throw err}
+  if(safe&&(!r||([502,503,504].includes(r.status)&&!r.headers?.get('Retry-After')))){
+   if(r?.body)await r.body.cancel().catch(()=>{});
+   await new Promise(resolve=>setTimeout(resolve,250));
+   if(controller.signal.aborted||session!==TOKEN)throw Error();
+   r=await read();
+  }
   if(r.status!==204)try{d=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}
  }catch(err){
   if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');
@@ -189,7 +240,7 @@ function toggleMenu(force){const app=$('app');if(!app)return;const next=typeof f
 function showPage(name,btn){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const meta=pageMeta[name]||pageMeta.dashboard;$('topTitle').textContent=meta[0];$('topSubtitle').textContent=meta[1];toggleMenu(false);syncReseller(name);window.scrollTo({top:0,behavior:'instant'})}
 function showLoggedIn(on){$('loginCard').classList.toggle('hidden',on);$('app').classList.toggle('hidden',!on)}
 async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);const username=$('username').value.trim(),password=$('password').value;if(!username||!password)return;loginBusy=true;$('loginStatus').innerHTML='<div class="status">Connexion…</div>';try{const d=await api('/v1/reseller/login',{method:'POST',body:JSON.stringify({username,password})});lastQuota=null;TOKEN=d.token;sessionStorage.setItem('barka_reseller_token',TOKEN);$('password').value='';$('loginStatus').innerHTML='';showLoggedIn(true);await refreshAll(d.account)}catch(e){$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}finally{loginBusy=false}}
-async function logout(){lastOverview=0;++codeGeneration;++accountGeneration;++quotaGeneration;loadingCodes=quotaPending=false;latestCodes=[];renderCodes();renderRecentCodes();clearPanelView();try{if(TOKEN)await api('/v1/reseller/logout',{method:'POST'})}catch{}TOKEN='';sessionStorage.removeItem('barka_reseller_token');showLoggedIn(false);toggleMenu(false)}
+async function logout(){lastOverview=0;listView='';listLimit.code=60;++codeGeneration;++accountGeneration;++quotaGeneration;loadingCodes=quotaPending=false;latestCodes=[];renderCodes();renderRecentCodes();clearPanelView();try{if(TOKEN)await api('/v1/reseller/logout',{method:'POST'})}catch{}TOKEN='';sessionStorage.removeItem('barka_reseller_token');showLoggedIn(false);toggleMenu(false)}
 async function refreshAll(loginAccount){
  if(loginAccount?.username&&loginAccount.expires_at)renderAccount(loginAccount);
  if(!loadingCodes)return loadCodesAndStats();
@@ -209,12 +260,21 @@ async function loadCodesAndStats(quiet=false){
  loadingCodes=true;
  const quotaRead=++quotaGeneration;quotaPending=true;
  try{
-  const data=await api('/v1/reseller/overview');
+  const page=document.querySelector('.page.active')?.dataset.page||'dashboard';
+  if(page==='codes'&&listView!==page){
+   const more=$('codeMore');if(more)more.dataset.complete='0';
+   $('syncState').textContent='Vérification en cours…';
+  }
+  listView=page;
+  const cap=page==='codes'?listTarget('code'):5;
+  const limit=page==='codes'?Math.min(200,cap+1):5;
+  const data=await api('/v1/reseller/overview?limit='+limit);
   if(!current())return;
   if(!Array.isArray(data.codes)||!data.account||!data.stats||!data.quota)throw Error('Réponse du panel incomplète.');
   renderAccount(data.account);renderStats(data.stats);
   if(quotaRead===quotaGeneration)renderQuota(data.quota);
-  await loadAllCodes('/v1/reseller/codes',current,data.codes);
+  if(page==='codes')await loadAllCodes('/v1/reseller/codes',current,data.codes,cap);
+  else {latestCodes=data.codes.slice(0,5);renderRecentCodes()}
   if(current()){
    lastOverview=Date.now();
    $('syncState').textContent='À jour à '+new Date().toLocaleTimeString('fr-FR');
@@ -222,7 +282,7 @@ async function loadCodesAndStats(quiet=false){
  }catch(e){
   if(!current())return;
   if(e.status===401){await logout();$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}
-  else { $('syncState').textContent='Actualisation impossible. Réessayez.';if(!quiet)alert(e.message) }
+  else { listView='';$('syncState').textContent='Actualisation impossible. Réessayez.';if(!quiet)alert(e.message) }
  }finally{if(id===codeGeneration)loadingCodes=false;if(quotaRead===quotaGeneration)quotaPending=false}
 }
 function showResult(targetId,label,code){const target=$(targetId);target.classList.remove('hidden');target.className='result';target.dataset.code=code;target.innerHTML='<div class="title">'+esc(label)+'</div><div class="code">'+esc(code)+'</div><div style="height:9px"></div><button class="secondary" onclick="copyText(\''+code+'\')">COPIER LE CODE</button>'}

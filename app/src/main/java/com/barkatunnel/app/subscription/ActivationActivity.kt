@@ -42,7 +42,20 @@ class ActivationActivity : AppCompatActivity() {
             ).show()
         }
 
+        if (savedInstanceState == null) {
+            Thread {
+                try {
+                    com.barkatunnel.app.backend.TunnelControlTransport.prepareActivation(
+                        com.barkatunnel.app.vpnc6.BarkaVpnService.connectedSocksPort()
+                    )
+                } catch (_: Exception) {
+                    // Optional warm-up must never block the actual submission.
+                }
+            }.start()
+        }
+
         activateButton.setOnClickListener {
+            if (!activateButton.isEnabled) return@setOnClickListener
             val code = codeInput.text.toString()
                 .trim()
                 .uppercase(Locale.ROOT)
@@ -58,16 +71,20 @@ class ActivationActivity : AppCompatActivity() {
 
             codeInput.setText(code)
             activateButton.isEnabled = false
-            AppLogStore.add(
-                this,
-                "Activation • Tentative de validation d’un code d’activation."
-            )
-
+            codeInput.isEnabled = false
+            activateButton.text = "…"
+            fun restoreInput() {
+                codeInput.isEnabled = true
+                activateButton.setText(R.string.activation_button)
+                activateButton.isEnabled = true
+            }
             Thread {
                 try {
+                    AppLogStore.add(this, "Activation • Tentative de validation d’un code d’activation.")
                     val result = BarkaBackendClient(this).redeemActivationCode(code)
                     runOnUiThread {
-                        activateButton.isEnabled = true
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        restoreInput()
                         if (result.success) {
                             AppLogStore.add(
                                 this,
@@ -84,7 +101,8 @@ class ActivationActivity : AppCompatActivity() {
                     }
                 } catch (e: Exception) {
                     runOnUiThread {
-                        activateButton.isEnabled = true
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        restoreInput()
                         Toast.makeText(
                             this,
                             e.message ?: getString(R.string.activation_unavailable),

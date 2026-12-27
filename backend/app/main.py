@@ -784,10 +784,10 @@ def reseller_account(account: dict = Depends(require_reseller)):
 
 
 @app.get("/v1/reseller/overview")
-def reseller_overview(account: dict = Depends(require_reseller)):
+def reseller_overview(account: dict = Depends(require_reseller), limit: int = 200):
     # Same role checks and public fields as the individual endpoints.
     owner = int(account["id"])
-    codes = list_reseller_codes(owner, 200, 0)
+    codes = list_reseller_codes(owner, max(1, min(limit, 200)), 0)
     return {
         "account": public_reseller_account(account),
         "stats": reseller_dashboard_stats(owner),

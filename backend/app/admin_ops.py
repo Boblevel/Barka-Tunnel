@@ -9,9 +9,52 @@ from .reseller_audit import record_event
 from .reseller_access import settle_device_pause, settle_reseller_pauses
 
 
+def _settle_listing(connection, reseller_id, *, own_only=False, redeem=False):
+    # Bulk actions already have a transaction and must keep the full check.
+    now = now_ts()
+    if connection is not None:
+        settle_reseller_pauses(connection, reseller_id, now)
+        return
+    if reseller_id is None and not (own_only or redeem):
+        with transaction() as cx:
+            settle_reseller_pauses(cx, None, now)
+        return
+    # A read of the admin lists used to settle *all* expired resellers, even
+    # on unrelated devices. Only a shared device can affect these dates.
+    cx = connect()
+    try:
+        if reseller_id is not None:
+            expired = cx.execute("""SELECT 1 FROM reseller_accounts
+                WHERE id=? AND deleted_at IS NULL AND expires_at<=?""",
+                (reseller_id, now)).fetchone()
+            if not expired:
+                return
+        else:
+            relevant = ("SELECT 1 FROM redeem_usages u WHERE u.device_id=a.redeemed_device_id"
+                        if redeem else """SELECT 1 FROM activation_codes b
+                        WHERE b.redeemed_device_id=a.redeemed_device_id
+                          AND b.created_by_reseller_id IS NULL AND b.deleted_at IS NULL""")
+            affected = cx.execute(f"""SELECT DISTINCT a.redeemed_device_id
+                FROM reseller_accounts r CROSS JOIN activation_codes a ON a.created_by_reseller_id=r.id
+                WHERE r.deleted_at IS NULL AND r.expires_at<=? AND a.status='redeemed'
+                  AND a.deleted_at IS NULL AND a.redeemed_device_id IS NOT NULL
+                  AND a.applied_until>MAX(COALESCE(a.applied_from,a.redeemed_at),r.expires_at)
+                  AND EXISTS ({relevant})""", (now,)).fetchall()
+            if not affected:
+                return
+    finally:
+        cx.close()
+    with transaction() as writer:
+        at = now_ts()
+        if reseller_id is not None:
+            settle_reseller_pauses(writer, reseller_id, at)
+        else:
+            for device in affected:
+                settle_device_pause(writer, device[0], at)
+
+
 def list_activation_codes(limit: int | None = 100, reseller_id: int | None = None, *, connection=None, offset: int = 0, own_only: bool = False) -> list[dict]:
-    with (nullcontext(connection) if connection is not None else transaction()) as settle_cx:
-        settle_reseller_pauses(settle_cx, reseller_id, now_ts())
+    _settle_listing(connection, reseller_id, own_only=own_only)
     safe_limit = -1 if limit is None else max(1, min(int(limit), 200))
     cx = connection if connection is not None else connect()
     try:
@@ -234,8 +277,7 @@ def delete_activation_code(
 
 
 def list_redeem_codes(limit: int | None = 100, *, connection=None, offset: int = 0) -> list[dict]:
-    with (nullcontext(connection) if connection is not None else transaction()) as settle_cx:
-        settle_reseller_pauses(settle_cx, None, now_ts())
+    _settle_listing(connection, None, redeem=True)
     safe_limit = -1 if limit is None else max(1, min(int(limit), 200))
     now = now_ts()
     cx = connection if connection is not None else connect()
@@ -437,6 +479,7 @@ def admin_stats_extended() -> dict:
     now = now_ts()
     cx = connect()
     try:
+        cx.execute("BEGIN")  # one consistent snapshot across counters
         reset_at = _admin_state_int(cx, "stats_reset_at")
         devices_rowid = _admin_state_int(cx, "stats_devices_rowid")
         payments_rowid = _admin_state_int(cx, "stats_payments_rowid")
@@ -476,10 +519,10 @@ def admin_stats_extended() -> dict:
             (activation_codes_id, reset_at),
         ).fetchone()["n"]
         active_subscriptions = cx.execute(
-            """SELECT COUNT(DISTINCT d.device_id) AS n
+            """SELECT COUNT(d.device_id) AS n
                FROM devices d
-               WHERE (d.subscription_expires_at>? OR EXISTS(
-                   SELECT 1 FROM activation_codes u WHERE u.redeemed_device_id=d.device_id
+               WHERE (d.subscription_expires_at>? OR d.device_id IN (
+                   SELECT u.redeemed_device_id FROM activation_codes u WHERE u.redeemed_device_id IS NOT NULL
                      AND u.plan_id='unlimited' AND u.created_by_reseller_id IS NULL
                      AND u.status='redeemed' AND u.deleted_at IS NULL))
                  AND d.access_disabled=0

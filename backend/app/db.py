@@ -318,6 +318,12 @@ def init_db() -> None:
                 """
             )
 
+            cx.execute("""CREATE INDEX IF NOT EXISTS idx_panel_unlimited_device
+                          ON activation_codes(redeemed_device_id)
+                          WHERE plan_id='unlimited' AND created_by_reseller_id IS NULL
+                            AND status='redeemed' AND deleted_at IS NULL""")
+            cx.execute("""CREATE INDEX IF NOT EXISTS idx_panel_expired_reseller
+                          ON reseller_accounts(expires_at) WHERE deleted_at IS NULL""")
             # Login and access checks look up grants by device, not by code.
             cx.execute("""CREATE INDEX IF NOT EXISTS idx_activation_device_status
                           ON activation_codes(redeemed_device_id, status, deleted_at, plan_id)""")

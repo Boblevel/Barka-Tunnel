@@ -184,17 +184,68 @@ function creationDate(v){if(!v)return '—';const d=new Date(v);if(Number.isNaN(
 
 const IS_RESELLER=false;
 
+const listLimit={code:60,subscription:60};
+function listFiltered(key){
+ return !!($(key+'Search').value.trim()||$(key+'Status').value);
+}
+function listTarget(key){
+ return listFiltered(key)?Infinity:listLimit[key];
+}
+function showListMore(key,more){
+ const container=$(key==='subscription'?'subscriptions':'codes');
+ let button=$(key+'More');
+ if(!button){
+  button=document.createElement('button');button.type='button';button.id=key+'More';
+  button.className='secondary';button.textContent='AFFICHER PLUS';
+  button.style.marginTop='12px';container.after(button);
+  button.onclick=()=>{
+   if(button.disabled)return;
+   listLimit[key]+=100;button.disabled=true;
+   reloadList(key).finally(()=>{button.disabled=false});
+  };
+ }
+ button.dataset.complete=more?'0':'1';
+ button.hidden=!more;button.style.display=more?'':'none';
+}
+function watchList(key){
+ let timer;
+ const changed=()=>{
+  clearTimeout(timer);
+  const button=$(key+'More');
+  if(button&&button.dataset.complete==='1')return;
+  if(button)button.style.display=listFiltered(key)?'none':'';
+  const state=$(key==='subscription'?'codeFreshness':'syncState');
+  if(state)state.textContent='Recherche dans tous les codes…';
+  timer=setTimeout(()=>{
+   if(TOKEN&&document.querySelector('.page.active')?.dataset.page===(key==='subscription'?'subscriptions':'codes'))
+    void reloadList(key);
+  },320);
+ };
+ $(key+'Search').addEventListener('input',changed);
+ $(key+'Status').addEventListener('change',changed);
+}
+function reloadList(key){
+ const page=key==='subscription'?'subscriptions':'codes';
+ sectionLoads.delete(page);
+ return loadCodes(page).catch(e=>{codeRefreshError();toast(e.message)});
+}
 async function loadAllCodes(path,seq,preview){
- const rows=[];
+ const key=path.endsWith('/codes')?'subscription':'code';
+ const cap=listTarget(key),rows=[];
  for(let offset=0;seq===codeRead;offset+=200){
-  const batch=await api(path+'?limit=200&offset='+offset);
+  const limit=Math.min(200,cap+1-offset);
+  const batch=await api(path+'?limit='+limit+'&offset='+offset);
   if(seq!==codeRead)return;
   if(!Array.isArray(batch))throw Error('Liste des codes indisponible.');
   rows.push(...batch);
-  if(batch.length<200)return rows;
+  if(batch.length<limit||rows.length>cap){
+   showListMore(key,rows.length>cap);
+   return rows.slice(0,cap);
+  }
   if(!offset&&preview)preview(rows.slice());
  }
 }
+document.addEventListener('DOMContentLoaded',()=>{watchList('subscription');watchList('code')});
 function codeMatches(c,q,st,redeem=false){return (!st||c.status===st)&&(!q||(redeem?[c.code,c.status]:[c.code,c.plan_id,c.status,c.redeemed_device_id,c.source_type,c.reseller_username,c.code_type]).some(v=>String(v||'').toLowerCase().includes(q)))}
 let bulkBusy=false;
 async function deleteFiltered(kind){if(bulkBusy)return;const prefix=IS_RESELLER?'code':kind==='redeem'?'code':'subscription';const selected=$(prefix+'Status').value;if(!selected){alert('Choisissez un statut avant de supprimer les résultats du filtre.');return}const body={kind,status:selected,query:$(prefix+'Search').value.trim()};const base=IS_RESELLER?'/v1/reseller/codes':'/v1/admin/codes';bulkBusy=true;try{const preview=await api(base+'/filter-preview',{method:'POST',body:JSON.stringify(body)});if(!preview.count){alert('Aucun code correspondant à supprimer.');return}if(!confirm('Supprimer les '+preview.count+' codes du filtre « '+statusLabel(selected)+' »'+(body.query?' (recherche : '+body.query+')':'')+' ? Le temps restant associé sera retiré. Les autres codes seront conservés.'))return;const result=await api(base+'/delete-filtered',{method:'POST',body:JSON.stringify({...body,fingerprint:preview.fingerprint})});alert(result.message);if(IS_RESELLER){['subscriptionResult','testResult'].forEach(id=>{$(id).classList.add('hidden');$(id).dataset.code=''});await loadCodesAndStats()}else{$('subscriptionGenerated').textContent='';$('generated').textContent='';await loadCodes();await loadStats()}}catch(e){alert(e.message)}finally{bulkBusy=false}}
@@ -307,7 +358,16 @@ async function api(path,opt={}){const headers={'Accept':'application/json','X-Ad
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  let r,data={};
  try{
-  r=await fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});
+  const read=()=>fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});
+  const session=TOKEN;
+  const safe=(opt.method||'GET')==='GET'&&!opt.body;
+  try{r=await read()}catch(err){if(!safe||controller.signal.aborted||!(err instanceof TypeError))throw err}
+  if(safe&&(!r||([502,503,504].includes(r.status)&&!r.headers?.get('Retry-After')))){
+   if(r?.body)await r.body.cancel().catch(()=>{});
+   await new Promise(resolve=>setTimeout(resolve,250));
+   if(controller.signal.aborted||session!==TOKEN)throw Error();
+   r=await read();
+  }
   if(r.status!==204)try{data=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}
  }catch(err){
   if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');
@@ -448,17 +508,18 @@ function scheduleRedeemRefresh(){
 let codeRead=0;
 function codeRefreshError(){if($('codeFreshness'))$('codeFreshness').textContent='Synchronisation impossible. Statuts à confirmer.'}
 document.addEventListener('visibilitychange',()=>{
- if(!document.hidden&&TOKEN&&['subscriptions','codes','redeem'].includes(document.querySelector('.page.active')?.dataset.page))loadCodes().catch(codeRefreshError)
+ if(!document.hidden&&TOKEN&&['subscriptions','codes','redeem'].includes(document.querySelector('.page.active')?.dataset.page))void loadPanelSection(document.querySelector('.page.active').dataset.page,true)
 });
 async function loadCodes(page=document.querySelector?.('.page.active')?.dataset.page){
  const seq=++codeRead;
  const subs=page!=='codes'&&page!=='redeem',redeem=page!=='subscriptions';
  if(subs&&$('codeFreshness'))$('codeFreshness').textContent='Vérification en cours…';
- const results=await Promise.all([subs?loadAllCodes('/v1/admin/codes',seq,rows=>{
+ let results;
+ try{results=await Promise.all([subs?loadAllCodes('/v1/admin/codes',seq,rows=>{
   if(!latestCodes.length){latestCodes=rows;renderAccessLists(page)}
  }):null,redeem?loadAllCodes('/v1/admin/redeem-codes',seq,rows=>{
   if(!latestRedeems.length){latestRedeems=rows;renderAccessLists(page)}
- }):null]);
+ }):null])}catch(e){if(seq===codeRead)throw e;return}
  if(seq!==codeRead)return;
 if(subs&&$('codeFreshness'))$('codeFreshness').textContent='Vérifié à '+new Date().toLocaleTimeString('fr-FR');
 if(subs)latestCodes=results[0];if(redeem)latestRedeems=results[1];renderAccessLists(page);scheduleRedeemRefresh()}
@@ -1276,7 +1337,9 @@ document.querySelector('.page[data-page="update"]').addEventListener('input',e=>
  }
  if(e.target.id==='orangeIpIndicator')orangeEdited=true;
 });
-if(TOKEN){$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');restorePanelView();refreshAll().catch(()=>logout())}
+if(TOKEN){$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');restorePanelView();
+ if(document.querySelector('.page.active')?.dataset.page==='dashboard')refreshAll().catch(()=>logout());
+ else void refreshSuggestionBadge().catch(()=>{})}
 setInterval(()=>{if(TOKEN&&!document.hidden)refreshSuggestionBadge().catch(()=>{})},15000);
 function syncVisiblePanel(returning=false){
  if(!TOKEN||document.hidden||dashboardRefreshing||pricingBusy||vpnBusy)return;
