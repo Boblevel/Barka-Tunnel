@@ -135,7 +135,7 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
         val dialog = Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar)
         val density = activity.resources.displayMetrics.density
         val margin = (16 * density).toInt()
-        val gap = (12 * density).toInt()
+        val gap = (16 * density).toInt()
         val image = ImageView(activity).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = listOf(title, message).filter { it.isNotBlank() }.joinToString(". ")
@@ -143,14 +143,20 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
         }
         val close = Button(activity).apply {
             setText(R.string.notice_home_close)
+            isAllCaps = true
+            letterSpacing = 0.05f
+            elevation = 4 * density
             setTextColor(Color.WHITE)
             setTextSize(15f)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             setPadding(0, 0, 0, 0)
-            val shape = GradientDrawable().apply {
-                cornerRadius = 14 * density
-                setColor(0xFF1064DD.toInt())
+            val shape = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFFD91F36.toInt(), 0xFFB20D26.toInt())
+            ).apply {
+                cornerRadius = 40 * density
+                setStroke(density.toInt().coerceAtLeast(1), Color.WHITE)
             }
             background = android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x44FFFFFF), shape, null
@@ -189,7 +195,11 @@ internal class HomeAnnouncements(private val activity: Activity, private val hom
         }
         frame.addView(image, FrameLayout.LayoutParams(1, 1, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         frame.addView(close, FrameLayout.LayoutParams(1, target, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        // Reveal the image and button together, keeping the home screen visible.
+        frame.translationY = 10 * density
         dialog.setContentView(frame)
+        frame.animate().translationY(0f).setDuration(180L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)

@@ -19,7 +19,7 @@ class GuideSectionActivity : AppCompatActivity() {
 
         findViewById<View>(R.id.guideSectionBackButton).setOnClickListener { finish() }
 
-        val section = intent.getIntExtra(EXTRA_SECTION, 1).coerceIn(1, 12)
+        val section = intent.getIntExtra(EXTRA_SECTION, 1).coerceIn(1, 15)
         val content = contentFor(section)
 
         findViewById<TextView>(R.id.guideSectionHeaderTitle).setText(content.titleRes)
@@ -48,6 +48,9 @@ class GuideSectionActivity : AppCompatActivity() {
         10 -> SectionContent(R.string.guide_10_title, R.string.guide_10_text, R.drawable.ic_vpn_speed)
         11 -> SectionContent(R.string.guide_11_title, R.string.guide_11_text, R.drawable.ic_menu_person_line)
         12 -> SectionContent(R.string.guide_12_title, R.string.guide_12_text, R.drawable.ic_refresh_barka)
+        13 -> SectionContent(R.string.guide_13_title, R.string.guide_13_text, R.drawable.tile_ic_share_barka)
+        14 -> SectionContent(R.string.guide_14_title, R.string.guide_14_text, R.drawable.tile_ic_about_barka)
+        15 -> SectionContent(R.string.guide_15_title, R.string.guide_15_text, R.drawable.tile_ic_consumption_barka)
         else -> SectionContent(R.string.guide_8_title, R.string.guide_8_text, R.drawable.tile_ic_menu_settings_line)
     }
 

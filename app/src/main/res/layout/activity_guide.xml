@@ -97,6 +97,9 @@
         <TextView android:id="@+id/guide10" android:drawableStart="@drawable/tile_ic_vpn_speed" style="@style/BarkaGuideItem" android:text="@string/guide_10_title" />
         <TextView android:id="@+id/guide11" android:drawableStart="@drawable/tile_ic_menu_card_line" style="@style/BarkaGuideItem" android:text="@string/guide_11_title" />
         <TextView android:id="@+id/guide12" android:drawableStart="@drawable/tile_ic_refresh_barka" style="@style/BarkaGuideItem" android:text="@string/guide_12_title" />
+        <TextView android:id="@+id/guide13" android:drawableStart="@drawable/tile_ic_share_barka" style="@style/BarkaGuideItem" android:text="@string/guide_13_title" />
+        <TextView android:id="@+id/guide14" android:drawableStart="@drawable/tile_ic_about_barka" style="@style/BarkaGuideItem" android:text="@string/guide_14_title" />
+        <TextView android:id="@+id/guide15" android:drawableStart="@drawable/tile_ic_consumption_barka" style="@style/BarkaGuideItem" android:text="@string/guide_15_title" />
         </LinearLayout>
     </ScrollView>
 </LinearLayout>

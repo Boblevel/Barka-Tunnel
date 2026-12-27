@@ -28,6 +28,9 @@ class GuideActivity : AppCompatActivity() {
         bindSection(R.id.guide10, 10)
         bindSection(R.id.guide11, 11)
         bindSection(R.id.guide12, 12)
+        bindSection(R.id.guide13, 13)
+        bindSection(R.id.guide14, 14)
+        bindSection(R.id.guide15, 15)
 
     }
 
