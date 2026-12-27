@@ -22,7 +22,14 @@ class BarkaAssistantSession(
     private var requestedState = false
     private var foregroundCycle = false
     private var foregroundToken = 0L
-    private var offAttempts = 0
+    private var sawOn = false
+    private var sawOff = false
+    private fun handOffRadio() {
+        if (!foregroundCycle) return
+        foregroundCycle = false
+        BarkaAssistantService.recoverRadio(appContext, foregroundToken, sawOn)
+        closeCommand()
+    }
     private fun endForeground(success: Boolean) {
         if (!foregroundCycle) return
         foregroundCycle = false
@@ -37,9 +44,8 @@ class BarkaAssistantSession(
     private fun restoreRadio() {
         if (!foregroundCycle) return
         requestedState = false
-        offAttempts++
-        requestAirplaneMode(false)
-        awaitState(0)
+        if (!airplaneOn() || requestAirplaneMode(false)) awaitState(0)
+        else handOffRadio()
     }
 
     override fun onCreate() {
@@ -77,8 +83,15 @@ class BarkaAssistantSession(
         if (token < 0 && requestedState && BarkaAssistantService.claimForeground(token)) {
             foregroundToken = token
             foregroundCycle = true
-            offAttempts = 0
-            if (requestAirplaneMode(true)) awaitState(0) else endForeground(false)
+            sawOn = false
+            sawOff = false
+            if (!airplaneOn() && BarkaAssistantService.isSelected(appContext) &&
+                requestAirplaneMode(true)) awaitState(0) else endForeground(false)
+            return
+        }
+        if (token < 0L) {
+            if (!requestedState && BarkaAssistantService.claimRestore(appContext, token) &&
+                requestAirplaneMode(false)) awaitState(0) else closeCommand()
             return
         }
         if (!BarkaAssistantService.claimCommand(token, requestedState)) {
@@ -88,15 +101,24 @@ class BarkaAssistantSession(
         if (requestAirplaneMode(requestedState)) awaitState(0) else closeCommand()
     }
 
+    private fun airplaneOn() =
+        Settings.Global.getInt(appContext.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+
     private fun awaitState(poll: Int) {
         if (commandFinished) return
-        val enabled = Settings.Global.getInt(appContext.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+        val enabled = airplaneOn()
         if (foregroundCycle) {
             when {
-                enabled && requestedState -> handler.postDelayed({ restoreRadio() }, 1500L)
-                !enabled && !requestedState -> handler.postDelayed({ endForeground(true) }, 2500L)
+                enabled && requestedState -> {
+                    sawOn = true
+                    handler.postDelayed({ restoreRadio() }, 1500L)
+                }
+                enabled && poll >= 8 -> handOffRadio()
+                !enabled && !requestedState -> {
+                    sawOff = true
+                    handler.postDelayed({ endForeground(true) }, 2500L)
+                }
                 poll < 40 -> handler.postDelayed({ awaitState(poll + 1) }, 250L)
-                enabled && offAttempts < 3 -> restoreRadio()
                 else -> endForeground(false)
             }
             return
@@ -112,11 +134,7 @@ class BarkaAssistantSession(
     override fun onDestroy() {
         sessionCreated = false
         handler.removeCallbacksAndMessages(null)
-        if (foregroundCycle) {
-            if (Settings.Global.getInt(appContext.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1)
-                requestAirplaneMode(false)
-            endForeground(false)
-        }
+        if (sawOff) endForeground(true) else handOffRadio()
         super.onDestroy()
     }
 

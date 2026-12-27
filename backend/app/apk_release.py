@@ -21,7 +21,7 @@ from .apk_metadata import read_apk_metadata
 
 router = APIRouter()
 MAX_APK_BYTES = 300 * 1024 * 1024
-CHUNK_BYTES = 512 * 1024
+CHUNK_BYTES = 960 * 1024  # Keep binary blocks below a 1 MiB proxy limit.
 
 
 def validate_apk(path):
@@ -102,6 +102,42 @@ def session_paths(upload_id):
     if not meta.is_file():
         raise HTTPException(404, 'Téléversement expiré. Réessayez.')
     return root/(upload_id+'.part'), json.loads(meta.read_text()), meta
+
+
+class ApkLookup(BaseModel):
+    size: int = Field(strict=True, ge=1, le=MAX_APK_BYTES)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$", min_length=64, max_length=64)
+
+
+@router.post("/v1/admin/app-update/reuse", dependencies=[Depends(require_admin)])
+def reuse_admin_apk(body: ApkLookup):
+    release = release_apk_path()
+    target = release.parent / (body.sha256 + ".apk")
+    if target.is_file():
+        with target.open("rb") as source:
+            if (os.fstat(source.fileno()).st_size != body.size or
+                    hashlib.file_digest(source, "sha256").hexdigest() != body.sha256):
+                raise HTTPException(409, "L’APK archivé ne correspond pas à son empreinte.")
+        return {'success': True,
+                'apk_url': settings.public_base_url + '/downloads/apk/' + target.name,
+                'size_bytes': body.size, 'sha256': body.sha256, **validate_apk(target)}
+
+    # The public path can be replaced by a deployment. Freeze only the bytes we hash.
+    if not release.is_file():
+        return {"reuse": False}
+    with release.open("rb") as source:
+        if os.fstat(source.fileno()).st_size != body.size:
+            return {"reuse": False}
+        with tempfile.NamedTemporaryFile(dir=release.parent, suffix=".apk") as snapshot:
+            digest = hashlib.sha256()
+            while block := source.read(1024 * 1024):
+                digest.update(block)
+                snapshot.write(block)
+            if snapshot.tell() != body.size or digest.hexdigest() != body.sha256:
+                return {"reuse": False}
+            snapshot.flush()
+            validate_apk(snapshot.name)
+            return publish(snapshot.name, body.sha256, body.size)
 
 
 @router.post('/v1/admin/app-update/uploads', dependencies=[Depends(require_admin)])

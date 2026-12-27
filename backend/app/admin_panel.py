@@ -945,23 +945,83 @@ async function applyServices(onlyId=null){
   finally{vpnLock(false);$('vpnApply').disabled=!vpnPending}
 }
 let apkUploading=false;
-async function uploadApk(){
- if(apkUploading||updateSaving)return;const f=$('apkFile').files[0];if(!f){alert('Choisis un APK.');return}
- if(f.size>300*1024*1024){alert('300 Mo maximum.');return}
- apkUploading=true;$('apkUploadButton').disabled=true;
- try{
-  const start=await api('/v1/admin/app-update/uploads',{method:'POST',body:JSON.stringify({size:f.size})});
-  const path='/v1/admin/app-update/uploads/'+start.upload_id;let offset=0;
-  while(offset<f.size){const end=Math.min(offset+start.chunk_bytes,f.size);let done=false;
-   for(let attempt=0;attempt<3&&!done;attempt++){
-    try{const response=await fetch(path+'?offset='+offset,{method:'PUT',headers:{'X-Admin-Token':TOKEN,'Content-Type':'application/octet-stream'},body:f.slice(offset,end)});const result=await response.json();if(!response.ok)throw new Error(result.detail||('HTTP '+response.status));offset=result.offset;done=true}
-    catch(e){const state=await api(path);if(state.offset===end){offset=end;done=true}else if(state.offset!==offset||attempt===2)throw e}
+async function transferApk(f,digest,status){
+ const base='/v1/admin/app-update/uploads',key='apk-transfer-'+digest;
+ let start=null,offset=0;
+ if(digest){
+  let last;
+  try{last=JSON.parse(sessionStorage.getItem(key))}catch{}
+  if(last&&/^[a-f0-9]{32}$/.test(last.upload_id)&&Number.isInteger(last.chunk_bytes)&&last.chunk_bytes>0){
+   const state=await api(base+'/'+last.upload_id).catch(()=>null);
+   if(state&&state.size===f.size&&Number.isInteger(state.offset)&&state.offset>=0&&state.offset<=f.size){
+    start=last;offset=state.offset;
    }
-   $('updateStatus').textContent='Téléversement : '+Math.round(offset*100/f.size)+' %';
   }
-  $('updateStatus').textContent='Vérification de l’APK…';const result=await api(path+'/finish',{method:'POST'});
-  updateEdited=true;$('updUrl').value=result.apk_url;$('updCode').value=result.version_code;$('updName').value=result.version_name;$('updInternal').checked=true;$('updateStatus').textContent='APK vérifié : '+result.version_name+' (code '+result.version_code+'). Enregistrez la mise à jour pour publier.';
- }catch(e){$('updateStatus').textContent=e.message}finally{apkUploading=false;$('apkUploadButton').disabled=false}
+ }
+ if(!start){
+  start=await api(base,{method:'POST',body:JSON.stringify({size:f.size})});
+  if(digest)try{sessionStorage.setItem(key,JSON.stringify(start))}catch{}
+ }
+ const path=base+'/'+start.upload_id;
+ while(offset<f.size){
+  let end=Math.min(offset+start.chunk_bytes,f.size);
+  for(let attempt=0;attempt<3;attempt++){
+   status((attempt?'Reprise':'Téléversement')+' · '+Math.floor(offset*100/f.size)+' %');
+   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);
+   try{
+    const response=await fetch(path+'?offset='+offset,{method:'PUT',headers:{'X-Admin-Token':TOKEN,'Content-Type':'application/octet-stream'},body:f.slice(offset,end),signal:controller.signal});
+    if(response.status===413&&end-offset>524288&&attempt<2){
+     start.chunk_bytes=524288;
+     end=offset+start.chunk_bytes;
+     continue;
+    }
+    const data=await response.json();
+    if(!response.ok||data.offset!==end)throw Error(data.detail||'Bloc non confirmé.');
+    break;
+   }catch(err){
+    const state=await api(path);
+    if(state.offset===end)break;
+    if(state.offset!==offset||attempt===2)throw err;
+   }finally{clearTimeout(timer)}
+  }
+  offset=end;
+ }
+ status('Vérification de l’APK…');
+ const result=await api(path+'/finish',{method:'POST'});
+ if(digest)try{sessionStorage.removeItem(key)}catch{}
+ return result;
+}
+async function uploadApk(){
+ if(apkUploading||updateSaving)return;const f=$('apkFile').files[0];
+ const input=$('apkFile'),button=$('apkUploadButton');
+ if(!f){alert('Choisis un APK.');return}
+ if(f.size>300*1024*1024){alert('300 Mo maximum.');return}
+ apkUploading=true;button.disabled=input.disabled=true;
+ const label=button.textContent;
+ const status=text=>{button.textContent=text;$('updateStatus').textContent=text};
+ try{
+  let digest='',result;
+  status('Identification de l’APK…');
+  if(f.size<=96*1024*1024&&globalThis.crypto?.subtle&&f.arrayBuffer){
+   try{
+    const hash=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
+    digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+   }catch{}
+  }
+  if(digest){
+   const found=await api('/v1/admin/app-update/reuse',{method:'POST',body:JSON.stringify({size:f.size,sha256:digest})});
+   if(found.reuse!==false)result=found;
+  }
+  const reused=!!result;
+  if(!result)result=await transferApk(f,digest,status);
+  if(!result.success||!result.apk_url||result.size_bytes!==f.size||(digest&&result.sha256!==digest))throw Error('APK non conforme. Import interrompu.');
+  updateEdited=true;$('updUrl').value=result.apk_url;$('updCode').value=result.version_code;$('updName').value=result.version_name;$('updInternal').checked=true;
+  $('updateStatus').textContent=(reused?'APK vérifié, déjà sur le serveur. Aucun envoi nécessaire. ':'APK téléversé et vérifié. ')+result.version_name+' (code '+result.version_code+'). Enregistrez la mise à jour pour publier.';
+ }catch(e){
+  $('updateStatus').textContent=e instanceof TypeError||e.name==='AbortError'
+   ?'Connexion interrompue. Relancez le téléversement avec le même fichier.'
+   :e.message;
+ }finally{apkUploading=false;input.disabled=button.disabled=false;button.textContent=label}
 }
 async function loadShareUrl(){try{const d=await api('/v1/share-link');if(!$('shareUrl').dataset.dirty)$('shareUrl').value=d.url}catch(e){$('shareUrlStatus').textContent=e.message}}
 async function saveShareUrl(){try{const d=await api('/v1/admin/share-link',{method:'PUT',body:JSON.stringify({url:$('shareUrl').value.trim()})});$('shareUrl').value=d.url;delete $('shareUrl').dataset.dirty;$('shareUrlStatus').textContent='Lien enregistré.'}catch(e){$('shareUrlStatus').textContent=e.message}}

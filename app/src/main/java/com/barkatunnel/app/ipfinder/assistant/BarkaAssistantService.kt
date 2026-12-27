@@ -9,6 +9,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.service.voice.VoiceInteractionService
+import com.barkatunnel.app.ipfinder.IpFinderActivity
 
 class BarkaAssistantService : VoiceInteractionService() {
 
@@ -49,7 +50,27 @@ class BarkaAssistantService : VoiceInteractionService() {
         }
     }
 
+    // Android can replace the bound service between the two voice commands.
+    private fun handOffRadio() {
+        if (!cycleInProgress) return
+        if (confirmed && requestedAirplaneState == false) {
+            finishCycle(sendResult = !restoringOnly, succeeded = true)
+            return
+        }
+        val issued = pendingCommand == 0L || requestedAirplaneState == false
+        pendingCommand = 0L
+        if (!issued) {
+            finishCycle(sendResult = !restoringOnly, succeeded = false)
+            return
+        }
+        val token = -(++sequence)
+        runningForeground = token
+        foregroundCancelled = restoringOnly
+        recoverRadio(applicationContext, token, requestedAirplaneState == false && !restoringOnly)
+    }
+
     override fun onShutdown() {
+        handOffRadio()
         readyForCommands = false
         handler.removeCallbacksAndMessages(null)
         cycleInProgress = false
@@ -60,6 +81,7 @@ class BarkaAssistantService : VoiceInteractionService() {
     }
 
     override fun onDestroy() {
+        handOffRadio()
         destroyed = true
         readyForCommands = false
         handler.removeCallbacksAndMessages(null)
@@ -85,6 +107,11 @@ class BarkaAssistantService : VoiceInteractionService() {
     }
 
     private fun cancelCycleAndRestoreNetwork() {
+        if ((requestedAirplaneState == true && pendingCommand != 0L) ||
+            (requestedAirplaneState == false && confirmed)) {
+            finishCycle(sendResult = false, succeeded = false)
+            return
+        }
         handler.removeCallbacksAndMessages(null)
         pendingCommand = 0
         confirmed = false
@@ -153,6 +180,11 @@ class BarkaAssistantService : VoiceInteractionService() {
     private fun waitForAirplaneState(enabled: Boolean, poll: Int) {
         if (!cycleInProgress || confirmed || requestedAirplaneState != enabled) return
         if (isAirplaneModeEnabled() == enabled) {
+            if (enabled && pendingCommand != 0L) {
+                // Android has not delivered our ON command. This change belongs to the user.
+                finishCycle(sendResult = !restoringOnly, succeeded = false)
+                return
+            }
             confirmed = true
             pendingCommand = 0
             if (enabled) {
@@ -223,6 +255,83 @@ class BarkaAssistantService : VoiceInteractionService() {
         private var pendingForeground = 0L
         private var runningForeground = 0L
         private var foregroundCancelled = false
+        private var restoreToken = 0L
+        private var pendingRestore = false
+
+        // Observe an interrupted command independently of the lifetime of its voice session.
+        // Only an already claimed operation can request OFF. Never repeat ON here.
+        internal fun recoverRadio(context: Context, token: Long, sawOn: Boolean) {
+            if (token >= 0 || runningForeground != token) return
+            val app = context.applicationContext
+            val handler = Handler(Looper.getMainLooper())
+            IpFinderActivity.closeSearchSession(token)
+            var observed = sawOn
+            var attempts = 0
+            var nextTry = 0
+            fun complete(ok: Boolean) {
+                if (runningForeground != token) return
+                val report = shouldReportForeground(token)
+                pendingRestore = false
+                IpFinderActivity.closeSearchSession(restoreToken)
+                restoreToken = 0L
+                if (!finishForeground(token) || !report) return
+                app.sendBroadcast(android.content.Intent(ACTION_CYCLE_COMPLETED)
+                    .setPackage(app.packageName).putExtra(EXTRA_CYCLE_SUCCEEDED, ok))
+            }
+            fun poll(step: Int) {
+                if (runningForeground != token) return
+                val on = Settings.Global.getInt(app.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+                if (!on && observed) {
+                    pendingRestore = false
+                    IpFinderActivity.closeSearchSession(restoreToken)
+                    handler.postDelayed({ complete(true) }, CELLULAR_RESTART_DELAY_MS)
+                    return
+                }
+                if ((!on && step >= MAX_STATE_POLLS) || step >= MAX_STATE_POLLS + 48) {
+                    complete(false)
+                    return
+                }
+                if (on && !observed) {
+                    observed = true
+                    nextTry = step + if (foregroundCancelled) 0 else (AIRPLANE_HOLD_DELAY_MS / STATE_POLL_DELAY_MS).toInt()
+                }
+                if (on && step >= nextTry) {
+                    pendingRestore = false
+                    IpFinderActivity.closeSearchSession(restoreToken)
+                    if (attempts >= 4 || !isSelected(app)) {
+                        complete(false)
+                        return
+                    }
+                    restoreToken = -(++sequence)
+                    pendingRestore = true
+                    val args = Bundle().apply {
+                        putString(KEY_SESSION_ACTION, SESSION_ACTION_SET_AIRPLANE_MODE)
+                        putBoolean(KEY_AIRPLANE_MODE_ENABLED, false)
+                        putLong(KEY_COMMAND, restoreToken)
+                    }
+                    val service = activeService
+                    val direct = service != null && service.readyForCommands && attempts % 2 == 0 &&
+                        runCatching { service.showSession(args, 0) }.isSuccess
+                    if (direct || IpFinderActivity.openSearchSession(args, local = attempts % 2 == 0)) {
+                        attempts++
+                        nextTry = step + 10
+                    } else {
+                        pendingRestore = false
+                        nextTry = step + 2
+                    }
+                }
+                handler.postDelayed({ poll(step + 1) }, STATE_POLL_DELAY_MS)
+            }
+            handler.postDelayed({ poll(0) }, STATE_POLL_DELAY_MS)
+        }
+
+        internal fun claimRestore(context: Context, id: Long): Boolean {
+            if (!pendingRestore || id != restoreToken || runningForeground == 0L) return false
+            pendingRestore = false
+            return isSelected(context) &&
+                Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) == 1
+        }
+
         internal fun shouldReportForeground(token: Long) =
             token == runningForeground && !foregroundCancelled
         internal fun pendingToken() = pendingForeground
@@ -238,6 +347,7 @@ class BarkaAssistantService : VoiceInteractionService() {
             com.barkatunnel.app.ipfinder.IpFinderActivity.closeSearchSession(token)
             return true
         }
+        internal fun isRestoringRadio() = runningForeground != 0L || activeService?.restoringOnly == true
         internal fun canResumeSearch(context: Context) =
             canIssueCommands() && isSelected(context) && activeService?.cycleInProgress == false
 
@@ -282,6 +392,10 @@ class BarkaAssistantService : VoiceInteractionService() {
             val service = activeService ?: return false
             if (id == 0L || service.pendingCommand != id || !service.cycleInProgress ||
                 service.requestedAirplaneState != enabled || service.confirmed) return false
+            if (enabled && (service.isAirplaneModeEnabled() || !isSelected(service))) {
+                service.finishCycle(sendResult = true, succeeded = false)
+                return false
+            }
             service.pendingCommand = 0
             return true
         }

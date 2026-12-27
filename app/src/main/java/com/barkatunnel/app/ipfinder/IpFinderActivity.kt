@@ -287,8 +287,8 @@ class IpFinderActivity : AppCompatActivity() {
         if (!::setAssistantButton.isInitialized) return
         setAssistantButton.setText(
             if (BarkaAssistantService.isSelected(this)) {
-                if (BarkaAssistantService.canIssueCommands()) R.string.ip_finder_assistant_selected
-                else R.string.ip_assistant_pending
+                // Selection persists across upgrades even before Android binds the service.
+                R.string.ip_finder_assistant_selected
             } else {
                 R.string.ip_finder_set_assistant
             }

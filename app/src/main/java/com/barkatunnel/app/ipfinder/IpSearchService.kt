@@ -31,7 +31,8 @@ class IpSearchService : Service() {
             if (!active) return@postDelayed
             val current = NetworkIpProvider.getCellularIpv4(this, includeVpn = false)
             if (addressChanged(previousIp, current)) failures = 0
-            if (failures >= 3) watchMobileNetwork()
+            if (failures >= 3 || Settings.Global.getInt(contentResolver,
+                    Settings.Global.AIRPLANE_MODE_ON, 0) != 0) finishSearch(getString(R.string.ip_finder_cycle_failed))
             else nextCycle()
         }, 5000L)
     }
@@ -135,6 +136,10 @@ class IpSearchService : Service() {
     }
     private fun nextCycle() {
         if (!active) return
+        if (BarkaAssistantService.isRestoringRadio()) {
+            handler.postDelayed({ nextCycle() }, 500L)
+            return
+        }
         handler.removeCallbacksAndMessages(null); waiting = false; readyRetries = 0
         val wifi = cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }
         if (Settings.Global.getInt(contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0) {
@@ -163,7 +168,7 @@ class IpSearchService : Service() {
         // A live service may accept showSession without ever delivering onShow.
         // On a failed cycle try the visible activity before repeating the same route.
         val unbound = !BarkaAssistantService.canIssueCommands()
-        val tryLocal = if (unbound) readyRetries == 0 || readyRetries == 4
+        val tryLocal = if (unbound) (readyRetries == 0 && failures == 0) || readyRetries == 4
                        else readyRetries == 2 || (failures == 1 && readyRetries == 0)
         val fromScreen = (tryLocal || readyRetries == 2 || readyRetries == 4 ||
             ((failures > 0 || !BarkaAssistantService.canIssueCommands()) && readyRetries == 0)) &&
@@ -178,7 +183,8 @@ class IpSearchService : Service() {
                         cyclePending = false
                         handler.removeCallbacks(cycleTimeout)
                         readyRetries++
-                        if (readyRetries >= 6) watchMobileNetwork() else requestCycle()
+                        if (readyRetries >= 6) finishSearch(getString(R.string.ip_finder_assistant_unavailable))
+                        else requestCycle()
                     }
                 }, 4000L)
             }
@@ -192,7 +198,7 @@ class IpSearchService : Service() {
             if (active) {
                 AppLogStore.add(this, if (!BarkaAssistantService.canIssueCommands())
                     "IP Finder • Service assistant non connecté" else "IP Finder • Assistant occupé ou désélectionné")
-                if (BarkaAssistantService.isSelected(this)) watchMobileNetwork()
+                if (BarkaAssistantService.isSelected(this)) finishSearch(getString(R.string.ip_finder_assistant_unavailable))
                 else finishSearch(getString(R.string.ip_finder_select_assistant))
             }
         }
