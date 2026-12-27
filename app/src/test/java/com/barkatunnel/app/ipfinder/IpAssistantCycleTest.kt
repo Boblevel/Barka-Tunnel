@@ -1,6 +1,7 @@
 package com.barkatunnel.app.ipfinder
 
 import android.app.Application
+import android.content.ComponentName
 import android.os.Looper
 import android.provider.Settings
 import com.barkatunnel.app.ipfinder.assistant.BarkaAssistantService
@@ -19,7 +20,13 @@ class IpAssistantCycleTest {
     private fun withService(test: (BarkaAssistantService) -> Unit) {
         val ctl = Robolectric.buildService(BarkaAssistantService::class.java).create()
         val service = ctl.get()
+        val resolver = service.contentResolver
+        val previous = Settings.Secure.getString(resolver, "voice_interaction_service")
         try {
+            // Creating a Robolectric service does not automatically select it as the assistant.
+            val component = ComponentName(service, BarkaAssistantService::class.java)
+            Settings.Secure.putString(resolver, "voice_interaction_service", component.flattenToString())
+            assertTrue(BarkaAssistantService.isSelected(service))
             assertTrue(BarkaAssistantService.isReady())
             service.onReady()
             setRadio(service, false)
@@ -29,7 +36,11 @@ class IpAssistantCycleTest {
             test(service)
         } finally {
             setRadio(service, false)
-            ctl.destroy()
+            try {
+                ctl.destroy()
+            } finally {
+                Settings.Secure.putString(resolver, "voice_interaction_service", previous)
+            }
         }
     }
 
@@ -68,6 +79,45 @@ class IpAssistantCycleTest {
             advance(500)
             assertTrue(closed.getBoolean(session))
         } finally { session.onDestroy() }
+    }
+
+    @Test fun rebindWaitsForInterruptedCycleBeforeRestart() = withService { s ->
+        val first = read(s, "pendingCommand") as Long
+        assertTrue(BarkaAssistantService.claimCommand(first, true))
+        setRadio(s, true)
+        advance(500)
+        s.onShutdown()
+        advance(500)
+        s.onReady()
+        assertTrue(BarkaAssistantService.isRestoringRadio())
+        assertFalse(BarkaAssistantService.requestAirplaneCycle(s))
+        setRadio(s, false)
+        advance(3000)
+        assertFalse(BarkaAssistantService.isRestoringRadio())
+        assertTrue(BarkaAssistantService.requestAirplaneCycle(s))
+        assertFalse(BarkaAssistantService.claimCommand(first, true))
+        BarkaAssistantService.cancelAirplaneCycle(s)
+        assertFalse(read(s, "cycleInProgress") as Boolean)
+    }
+
+    @Test fun deselectionRejectsPendingActivation() = withService { s ->
+        val id = read(s, "pendingCommand") as Long
+        assertTrue(id > 0L)
+        Settings.Secure.putString(s.contentResolver, "voice_interaction_service", "")
+        assertFalse(BarkaAssistantService.isSelected(s))
+        assertFalse(BarkaAssistantService.claimCommand(id, true))
+        assertFalse(read(s, "cycleInProgress") as Boolean)
+        assertEquals(0, Settings.Global.getInt(s.contentResolver, Settings.Global.AIRPLANE_MODE_ON))
+    }
+
+    @Test fun userAirplaneModeBeforeClaimIsPreserved() = withService { s ->
+        val id = read(s, "pendingCommand") as Long
+        assertTrue(id > 0L)
+        setRadio(s, true)
+        assertFalse(BarkaAssistantService.claimCommand(id, true))
+        advance(3000)
+        assertFalse(read(s, "cycleInProgress") as Boolean)
+        assertEquals(1, Settings.Global.getInt(s.contentResolver, Settings.Global.AIRPLANE_MODE_ON))
     }
 
     @Test fun stopRejectsLateActivation() = withService { s ->
