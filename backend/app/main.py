@@ -1017,12 +1017,19 @@ def publish_announcement(body: AnnouncementRequest):
     key = str(body.request_id)
     with transaction() as cx:
         now = cx.execute("SELECT CAST(strftime('%s','now') AS INTEGER)").fetchone()[0]
-        old = cx.execute("SELECT * FROM app_announcements WHERE request_id=?", (key,)).fetchone()
+        old = cx.execute("SELECT id,title,message,show_home,poster_sha,created FROM app_announcements WHERE request_id=?", (key,)).fetchone()
         if old:
             if (old["title"], old["message"], bool(old["show_home"]), old["poster_sha"]) != (title, message, home, digest):
                 raise HTTPException(409, "Identifiant déjà utilisé")
+            if poster and old["created"] <= now - 604800:
+                return {"id": old["id"], "withdrawn": True}
             return {"id": old["id"]}
         cx.execute("DELETE FROM app_announcements WHERE abs(created) <= ?", (now - 604800,))
+        if poster:
+            # A deliberate new send supersedes only copies of this validated PNG.
+            # Keep request IDs as tombstones. If INSERT fails the change rolls back.
+            cx.execute("""UPDATE app_announcements SET created=?, poster=NULL
+                          WHERE poster_sha=? AND poster IS NOT NULL AND created>0""", (-now, digest))
         result = cx.execute("""INSERT INTO app_announcements
             (request_id,title,message,created,show_home,poster,poster_sha) VALUES(?,?,?,?,?,?,?)""",
             (key, title, message, now, int(home), poster, digest))
@@ -1043,7 +1050,10 @@ def republish_announcement(notice_id: int):
             WHERE id=? AND created > ?""", (str(uuid.uuid4()), now, notice_id, now-604800))
         if not result.rowcount:
             raise HTTPException(404, "Annonce retirée, expirée ou déjà republiée")
-        cx.execute("UPDATE app_announcements SET created=?, poster=NULL WHERE id=?", (-now, notice_id))
+        cx.execute("""UPDATE app_announcements SET created=?, poster=NULL
+                      WHERE id=? OR (id<>? AND created>0 AND poster IS NOT NULL AND
+                        poster_sha=(SELECT poster_sha FROM app_announcements WHERE id=?))""",
+                   (-now, notice_id, result.lastrowid, result.lastrowid))
         return {"id": result.lastrowid}
 
 

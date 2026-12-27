@@ -22,8 +22,12 @@ def withdraw_announcement(notice_id: int):
     with transaction() as cx:
         # Expire it in the same feed used by older clients. Keep the request id
         # until normal cleanup so a pending retry does not republish it.
+        target = cx.execute("""SELECT poster_sha FROM app_announcements
+                               WHERE id=? AND created>strftime('%s','now')-604800
+                                 AND poster IS NOT NULL""", (notice_id,)).fetchone()
         cx.execute("""UPDATE app_announcements SET created=-strftime('%s','now'), poster=NULL
-                      WHERE id=? AND created>0""", (notice_id,))
+                      WHERE created>0 AND (id=? OR (poster IS NOT NULL AND poster_sha=?))""",
+                   (notice_id, target[0] if target else None))
     return {"id": notice_id, "withdrawn": True}
 
 

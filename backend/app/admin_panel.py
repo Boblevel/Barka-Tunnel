@@ -169,8 +169,8 @@ button:disabled{cursor:not-allowed;transform:none}
 <label class="switch"><input type="checkbox" id="noticeHome" onchange="noticeMode()"> Afficher le message sur l’accueil</label>
 <label class="switch"><input type="checkbox" id="noticePhoto" onchange="noticeMode()"> Ajouter une affiche sur l’accueil</label>
 <div id="noticeMedia" hidden>
-<label for="noticeFile">Photo ou affiche · JPG, PNG ou WebP · 10 Mo maximum</label>
-<input id="noticeFile" type="file" accept="image/jpeg,image/png,image/webp" onchange="preparePoster()">
+<label for="noticeFile">Photo ou affiche · Jusqu’à 20 Mo · Conversion automatique en image fixe</label>
+<input id="noticeFile" type="file" accept="image/jpeg,image/png,image/webp,image/avif,image/gif,image/bmp,image/heic,image/heif" onchange="preparePoster()">
 <img hidden id="noticePreview" alt="Aperçu de l’affiche" style="max-width:100%;max-height:280px;margin-top:8px">
 </div>
 <p class="small" id="noticeMode" aria-live="polite">Aucune case cochée. Notification Android uniquement.</p>
@@ -1108,10 +1108,11 @@ async function preparePoster(){
  const send=$('noticeSend');
  send.disabled=false;
  if(!file||!$('noticePhoto').checked)return;
+ const formats={jpg:'jpeg',jpeg:'jpeg',jfif:'jpeg',png:'png',webp:'webp',avif:'avif',gif:'gif',bmp:'bmp',heic:'heic',heif:'heif'};
  const type=(!file.type||file.type==='application/octet-stream')?
-  ({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'})[file.name.split('.').pop().toLowerCase()]:file.type;
- if(!['image/jpeg','image/png','image/webp'].includes(type)||!file.size||file.size>10*1024*1024){
-  $('noticeFile').value='';info.textContent='Choisissez une image JPG, PNG ou WebP de 10 Mo maximum.';return;
+  'image/'+formats[file.name.split('.').pop().toLowerCase()]:file.type;
+ if(!Object.values(formats).some(format=>type==='image/'+format)||!file.size||file.size>20*1024*1024){
+  $('noticeFile').value='';info.textContent=file.size>20*1024*1024?'Fichier trop lourd. Maximum 20 Mo.':'Choisissez une photo valide, par exemple JPG, PNG ou WebP.';return;
  }
  send.disabled=true;
  info.textContent='Préparation de l’affiche…';
@@ -1143,19 +1144,20 @@ async function preparePoster(){
  }catch{
   if(seq===posterVersion){
    $('noticeFile').value='';preview.removeAttribute('src');
-   info.textContent='Image illisible ou trop grande. Choisissez une autre photo.';
+   info.textContent='Image trop grande ou illisible dans ce navigateur. Essayez une version JPG ou PNG de 40 mégapixels maximum.';
   }
  }finally{if(seq===posterVersion)send.disabled=false}
 }
-function sendNotice(payload,request_id,info){
+function sendNotice(payload,request_id,info,asJson=false){
  return new Promise((resolve,reject)=>{
   const xhr=new XMLHttpRequest();
-  const binary=payload.poster?.length>65536;
+  const binary=!asJson&&payload.poster?.length>65536;
   const base='/v1/admin/announcements';
+  const session=TOKEN;
   xhr.open('POST',binary?base+'/poster':base);
   xhr.responseType='json';
-  xhr.timeout=75000;
-  xhr.setRequestHeader('X-Admin-Token',TOKEN);
+  xhr.timeout=90000;
+  xhr.setRequestHeader('X-Admin-Token',session);
   xhr.setRequestHeader('Content-Type',binary?'image/png':'application/json');
   let body;
   if(binary){
@@ -1163,22 +1165,66 @@ function sendNotice(payload,request_id,info){
    xhr.setRequestHeader('X-Notice-Meta',btoa(String.fromCharCode(...new TextEncoder().encode(meta))));
    body=Uint8Array.from(atob(payload.poster),c=>c.charCodeAt(0));
   }else body=JSON.stringify({...payload,request_id});
-  let timer;
-  function arm(ms){clearTimeout(timer);timer=setTimeout(()=>xhr.abort(),ms)}
+  let done=false,timer;
+  function finish(result,error){
+   if(done)return;
+   done=true;clearTimeout(timer);
+   if(error)reject(error);else resolve(result);
+  }
+  function valid(data){return Number.isSafeInteger(data?.id)&&data.id>0}
+  // A delayed POST response must not hide an already committed announcement.
+  async function checkReceipt(){
+   if(done||session!==TOKEN)return;
+   try{
+    const receipt=await api(base+'/receipt/'+request_id,{timeoutMs:8000});
+    if(done||session!==TOKEN)return;
+    if(valid(receipt)){finish(receipt);return}
+   }catch{}
+   if(!done&&session===TOKEN)timer=setTimeout(checkReceipt,8000);
+  }
   xhr.upload.onprogress=e=>{
-   if(e.lengthComputable)info.textContent='Envoi · '+Math.floor(e.loaded*100/e.total)+' %';
-   arm(18000);
+   if(!done&&e.lengthComputable)info.textContent='Envoi · '+Math.floor(e.loaded*100/e.total)+' %';
   };
-  xhr.upload.onload=()=>{info.textContent='Envoi terminé. Confirmation du serveur…';arm(15000)};
-  xhr.onloadend=()=>clearTimeout(timer);
+  xhr.upload.onload=()=>{
+   if(done)return;
+   info.textContent='Publication en cours…';
+  };
   xhr.onload=()=>{
-   if(xhr.status===200&&Number.isSafeInteger(xhr.response?.id)&&xhr.response.id>0)return resolve(xhr.response);
-   const err=Error(({401:'Session expirée. Reconnectez-vous.',403:'Publication refusée. Vérifiez votre session.',413:'Image trop volumineuse. Choisissez une image plus petite.',422:'Image ou texte non valide.'})[xhr.status]||'Publication non confirmée.');
-   err.status=xhr.status;reject(err);
+   if(xhr.status===200&&valid(xhr.response))return finish(xhr.response);
+   const reasons={400:'Requête incorrecte.',401:'Session expirée. Reconnectez-vous.',403:'Publication refusée. Vérifiez votre session.',404:'Service de publication introuvable.',409:'Annonce déjà traitée ou remplacée.',413:'Image trop volumineuse.',415:'Format non accepté.',422:'Image ou texte non valide.',429:'Trop de tentatives. Patientez avant de réessayer.',500:'Erreur interne du serveur.',502:'Service inaccessible.',503:'Service temporairement indisponible.',504:'Le serveur a dépassé le délai de réponse.'};
+   const detail=xhr.response?.detail;
+   const reason=xhr.status===422&&typeof detail==='string'?detail.slice(0,180):(reasons[xhr.status]||'Réponse inattendue.');
+   finish(null,Object.assign(Error(reason+' (HTTP '+xhr.status+')'),{status:xhr.status}));
   };
-  xhr.onerror=xhr.onabort=xhr.ontimeout=()=>reject(Error('Envoi interrompu.'));
-  xhr.send(body);arm(18000);
+  xhr.onerror=xhr.onabort=()=>finish(null,Error('Connexion interrompue.'));
+  xhr.ontimeout=()=>finish(null,Error('Délai d’envoi dépassé.'));
+  xhr.send(body);
+  // Some mobile browsers defer upload events until the response arrives.
+  if(!done)timer=setTimeout(checkReceipt,5000);
  });
+}
+async function submitNotice(payload,id,info){
+ const session=TOKEN;
+ for(let attempt=0;attempt<2;attempt++){
+  try{return await sendNotice(payload,id,info,attempt===1)}
+  catch(error){
+   if(session!==TOKEN)throw Error('Session modifiée. Actualisez le panel.');
+   const alternate=attempt===0&&payload.poster?.length>65536;
+   if(alternate&&[404,405,415,431].includes(error.status))continue;
+   if(error.status>=400&&error.status<500&&error.status!==408)throw error;
+   info.textContent='Recherche de l’annonce sur le serveur…';
+   let receipt;
+   try{receipt=await api('/v1/admin/announcements/receipt/'+id,{timeoutMs:10000})}
+   catch{throw Error(error.message+' État inconnu. Réessayez sans modifier l’annonce.')}
+   if(Number.isSafeInteger(receipt?.id)&&receipt.id>0)return receipt;
+   // One fallback only, with the original key, after an explicit negative receipt.
+   if(alternate&&session===TOKEN&&receipt?.id===null&&navigator.onLine!==false){
+    info.textContent='Reprise de l’envoi…';
+    continue;
+   }
+   throw Error(error.message+' Réessayez sans modifier l’annonce.');
+  }
+ }
 }
 async function publishNotice(){
  const button=$('noticeSend'),info=$('noticeStatus'),t=$('noticeTitle'),m=$('noticeBody');
@@ -1191,7 +1237,7 @@ async function publishNotice(){
   return;
  }
  if(!title||(!message&&!photo)){info.textContent='Saisissez un titre et un message.';return}
- if(!confirm((show_home?'Afficher sur l’accueil uniquement':'Envoyer une notification Android')+' à tous les utilisateurs ?\n\n'+title+'\n'+message))return;
+ if(!photo&&!confirm((show_home?'Afficher sur l’accueil uniquement':'Envoyer une notification Android')+' à tous les utilisateurs ?\n\n'+title+'\n'+message))return;
  const payload={title,message,show_home,...(photo?{poster:posterData}:{})};
  const fingerprint=JSON.stringify(payload);
  if(pendingNotice?.fingerprint!==fingerprint){
@@ -1200,22 +1246,23 @@ async function publishNotice(){
  }
  const fields=[button,t,m,$('noticeHome'),$('noticePhoto'),$('noticeFile')];
  fields.forEach(field=>field.disabled=true);
- info.textContent=photo?'Envoi de l’affiche · 0 %':'Publication en cours…';
+ info.textContent=photo?'Envoi de l’affiche…':'Publication en cours…';
  try{
    const id=pendingNotice.request_id;
-   let result;
-   try{result=await sendNotice(payload,id,info)}
-   catch(error){
-    if(error.status>=400&&error.status<500){info.textContent=error.message;return}
-    info.textContent='Vérification de la publication…';
-    result=await api('/v1/admin/announcements/receipt/'+id,{timeoutMs:6500});
-    if(!result.id)throw error;
+   const result=await submitNotice(payload,id,info);
+   if(result.withdrawn){
+    pendingNotice=null;
+    info.textContent='Cette annonce a déjà été retirée ou remplacée. Vérifiez la liste avant un nouvel envoi.';
+    void loadNotices(true);return;
    }
    info.textContent='Annonce publiée. Réception à la prochaine synchronisation.';
    t.value=m.value='';$('noticeHome').checked=$('noticePhoto').checked=false;
    if(photo)rememberImage(result.id,Promise.resolve(payload.poster));
    noticeMode();pendingNotice=null;void loadNotices(true);
- }catch{info.textContent='Publication non confirmée. Réessayez sans modifier l’annonce pour éviter un doublon.'}
+ }catch(error){
+  info.textContent=error.message||'Envoi interrompu. Vérifiez les annonces en cours.';
+  void loadNotices(true);
+ }
  finally{fields.forEach(field=>field.disabled=false)}
 }
 async function saveUpdate(){if(updatePending){toast('Chargement en cours…');return}if(updateSaving||apkUploading)return;const body={download_in_app:$('updInternal').checked,enabled:$('updEnabled').checked,mandatory:$('updMandatory').checked,latest_version_code:Number($('updCode').value||1),latest_version_name:$('updName').value.trim(),apk_url:$('updUrl').value.trim(),message:$('updMessage').value.trim()};updateSaving=true;$('updateStatus').textContent='Enregistrement en cours…';try{const u=await api('/v1/admin/app-update',{method:'POST',body:JSON.stringify(body)});updateEdited=false;$('updUrl').value=u.apk_url||APKPURE_URL;$('updateStatus').innerHTML='<span class="ok">Mise à jour enregistrée • '+esc(u.updated_at)+'</span>'}catch(e){$('updateStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>'}finally{updateSaving=false}}
