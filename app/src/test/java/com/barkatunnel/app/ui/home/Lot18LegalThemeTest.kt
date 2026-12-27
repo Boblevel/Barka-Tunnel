@@ -58,7 +58,7 @@ class Lot18LegalThemeTest {
             assertEquals(policy != null, texts.any { it.contains("RHAFF SERVICE") })
             assertEquals(policy != null, texts.any { it.contains("barkatunnel@gmail.com") })
             if (policy == null) assertEquals(4, activity.findViewById<ViewGroup>(R.id.legalContent).childCount)
-            if (policy == null) assertTrue(texts.contains(activity.getString(R.string.about_features_current)))
+            if (policy == null) assertTrue(texts.contains(activity.getString(R.string.about_public_summary)))
             if (policy == null) assertTrue(texts.contains(activity.getString(R.string.legal_privacy)))
             else assertTrue(texts.size >= 8)
             controller.pause().stop().destroy()
