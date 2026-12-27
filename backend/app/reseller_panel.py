@@ -216,13 +216,28 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const formatDate=v=>{if(!v)return '—';const d=new Date(v);return Number.isNaN(d.getTime())?'—':d.toLocaleString('fr-FR')};
 const planLabel=v=>v==='24h'?'24 HEURES':v==='1w'?'1 SEMAINE':v==='2w'?'2 SEMAINES':v==='1m'?'1 MOIS':v==='test_2h'?'TEST 2 H':v==='test_3h'?'TEST 3 H':v==='test_6h'?'TEST 6 H':v;
 const statusLabel=v=>v==='issued'?'Disponible':v==='redeemed'?'Actif / utilisé':v==='expired'?'EXPIRÉ':v==='revoked'?'GELÉ':v==='frozen'?'GELÉ — PANEL EXPIRÉ':v;
-async function api(path,opt={}){const headers={'Accept':'application/json',...(opt.headers||{})};if(TOKEN)headers.Authorization='Bearer '+TOKEN;if(opt.body)headers['Content-Type']='application/json';const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);
+// Share only pending reads from this session. Never cache a completed
+// response or reuse an in-flight read across a mutation.
+const panelReads=new Map();
+async function api(path,opt={}){
+ if((opt.method||'GET')!=='GET'||opt.body){
+  panelReads.clear();
+  try{return await sendPanelRequest(path,opt)}finally{panelReads.clear()}
+ }
+ if(Object.keys(opt).length)return sendPanelRequest(path,opt);
+ const previous=panelReads.get(path);
+ if(previous&&previous.session===TOKEN)return previous.task;
+ const entry={session:TOKEN,task:sendPanelRequest(path,opt)};
+ panelReads.set(path,entry);
+ try{return await entry.task}finally{if(panelReads.get(path)===entry)panelReads.delete(path)}
+}
+async function sendPanelRequest(path,opt){const headers={'Accept':'application/json',...(opt.headers||{})};if(TOKEN)headers.Authorization='Bearer '+TOKEN;if(opt.body)headers['Content-Type']='application/json';const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);
+ const safe=(opt.method||'GET')==='GET'&&!opt.body;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  let r,d={};
  try{
   const read=()=>fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});
   const session=TOKEN;
-  const safe=(opt.method||'GET')==='GET'&&!opt.body;
   try{r=await read()}catch(err){if(!safe||controller.signal.aborted||!(err instanceof TypeError))throw err}
   if(safe&&(!r||([502,503,504].includes(r.status)&&!r.headers?.get('Retry-After')))){
    if(r?.body)await r.body.cancel().catch(()=>{});
@@ -230,16 +245,20 @@ async function api(path,opt={}){const headers={'Accept':'application/json',...(o
    if(controller.signal.aborted||session!==TOKEN)throw Error();
    r=await read();
   }
-  if(r.status!==204)try{d=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}
+  if(r.status!==204)try{d=await r.json()}catch(err){if(controller.signal.aborted)throw err;if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}
  }catch(err){
-  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');
+  if(controller.signal.aborted){
+   if(path==='/v1/reseller/login')throw Error('Le serveur tarde à répondre. Réessayez la connexion.');
+   if(safe)throw Error('Chargement interrompu. Réessayez avec Actualiser.');
+   throw Error('Résultat non confirmé. Vérifiez la rubrique avant de recommencer.');
+  }
   throw err;
  }finally{clearTimeout(timer)}
  if(!r.ok){const e=new Error(d.detail||('Erreur HTTP '+r.status));e.status=r.status;throw e}return d}
 function toggleMenu(force){const app=$('app');if(!app)return;const next=typeof force==='boolean'?force:!app.classList.contains('menu-open');app.classList.toggle('menu-open',next)}
 function showPage(name,btn){document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const meta=pageMeta[name]||pageMeta.dashboard;$('topTitle').textContent=meta[0];$('topSubtitle').textContent=meta[1];toggleMenu(false);syncReseller(name);window.scrollTo({top:0,behavior:'instant'})}
 function showLoggedIn(on){$('loginCard').classList.toggle('hidden',on);$('app').classList.toggle('hidden',!on)}
-async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);const username=$('username').value.trim(),password=$('password').value;if(!username||!password)return;loginBusy=true;$('loginStatus').innerHTML='<div class="status">Connexion…</div>';try{const d=await api('/v1/reseller/login',{method:'POST',body:JSON.stringify({username,password})});lastQuota=null;TOKEN=d.token;sessionStorage.setItem('barka_reseller_token',TOKEN);$('password').value='';$('loginStatus').innerHTML='';showLoggedIn(true);await refreshAll(d.account)}catch(e){$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}finally{loginBusy=false}}
+async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);const username=$('username').value.trim(),password=$('password').value;if(!username||!password)return;loginBusy=true;$('loginStatus').innerHTML='<div class="status">Connexion…</div>';try{const d=await api('/v1/reseller/login',{method:'POST',body:JSON.stringify({username,password})});lastQuota=null;TOKEN=d.token;sessionStorage.setItem('barka_reseller_token',TOKEN);$('password').value='';$('loginStatus').innerHTML='';showLoggedIn(true);void refreshAll(d.account)}catch(e){$('loginStatus').innerHTML='<div class="status bad">'+esc(e.message)+'</div>'}finally{loginBusy=false}}
 async function logout(){lastOverview=0;listView='';listLimit.code=60;++codeGeneration;++accountGeneration;++quotaGeneration;loadingCodes=quotaPending=false;latestCodes=[];renderCodes();renderRecentCodes();clearPanelView();try{if(TOKEN)await api('/v1/reseller/logout',{method:'POST'})}catch{}TOKEN='';sessionStorage.removeItem('barka_reseller_token');showLoggedIn(false);toggleMenu(false)}
 async function refreshAll(loginAccount){
  if(loginAccount?.username&&loginAccount.expires_at)renderAccount(loginAccount);
@@ -304,7 +323,12 @@ function generationRequest(kind,payload){const key='barka_generation_'+TOKEN.sli
 async function generateCode(kind,payload){if(generationBusy)return;generationBusy=true;const button=$(kind==='subscription'?'generateSubscriptionButton':'generateTestButton');button.disabled=true;let pending;try{pending=generationRequest(kind,payload);const d=await api('/v1/reseller/codes/'+kind,{method:'POST',body:JSON.stringify(pending.body)});forgetGeneration(pending.key);if(pending.recovering){if(kind==='subscription')$('plan').value=pending.body.plan_id;else $('testHours').value=String(pending.body.duration_hours);alert('La génération précédente a été récupérée sans doublon. Sa durée est sélectionnée ci-dessous. Vous pouvez ensuite choisir une autre durée.')}showResult(kind==='subscription'?'subscriptionResult':'testResult',kind==='subscription'?'Code d’abonnement créé':'Test créé',d.code);renderQuota(d.quota);void loadCodesAndStats()}catch(e){if(pending&&e.status>=400&&e.status<500)forgetGeneration(pending.key);alert(e.message);void refreshQuota()}finally{generationBusy=false;button.disabled=false;if(lastQuota)renderQuota(lastQuota)}}
 async function generateSubscription(){await generateCode('subscription',{plan_id:$('plan').value})}
 async function generateTest(){await generateCode('test',{duration_hours:Number($('testHours').value)})}
-setInterval(refreshQuota,5000);
+setInterval(()=>{
+ if(!TOKEN||document.hidden||generationBusy||loadingCodes||quotaPending)return;
+ const page=document.querySelector('.page.active')?.dataset.page;
+ // Overview already carries an up-to-date quota. Keep closer polling on the issuance form.
+ if(page!=='dashboard'&&page!=='codes')void refreshQuota();
+},5000);
 function resumeReseller(){syncReseller(document.querySelector('.page.active')?.dataset.page,true)}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)resumeReseller()});
 document.defaultView?.addEventListener('pageshow',e=>{if(e.persisted)resumeReseller()});

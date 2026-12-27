@@ -354,13 +354,28 @@ async function applySeason(){
 function showPage(name,btn){$('seasonButton').style.display=name==='dashboard'?'':'none';document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.nav button[data-page]').forEach(b=>b.classList.toggle('active',b.dataset.page===name));const meta=pageMeta[name]||pageMeta.dashboard;$('topTitle').textContent=meta[0];$('topSubtitle').textContent=meta[1];toggleMenu(false);if(TOKEN&&pageMeta[name])void loadPanelSection(name);window.scrollTo({top:0,behavior:'instant'})}
 function toast(msg){const el=$('toast');if(!el)return;el.textContent=msg;el.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>el.classList.remove('show'),2200)}
 function esc(v){return String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
-async function api(path,opt={}){const headers={'Accept':'application/json','X-Admin-Token':TOKEN,...(opt.headers||{})};if(opt.body)headers['Content-Type']='application/json';const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);
+// Share only pending reads from this session. Never cache a completed
+// response or reuse an in-flight read across a mutation.
+const panelReads=new Map();
+async function api(path,opt={}){
+ if((opt.method||'GET')!=='GET'||opt.body){
+  panelReads.clear();
+  try{return await sendPanelRequest(path,opt)}finally{panelReads.clear()}
+ }
+ if(Object.keys(opt).length)return sendPanelRequest(path,opt);
+ const previous=panelReads.get(path);
+ if(previous&&previous.session===TOKEN)return previous.task;
+ const entry={session:TOKEN,task:sendPanelRequest(path,opt)};
+ panelReads.set(path,entry);
+ try{return await entry.task}finally{if(panelReads.get(path)===entry)panelReads.delete(path)}
+}
+async function sendPanelRequest(path,opt){const headers={'Accept':'application/json','X-Admin-Token':TOKEN,...(opt.headers||{})};if(opt.body)headers['Content-Type']='application/json';const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);
+ const safe=(opt.method||'GET')==='GET'&&!opt.body;
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
  let r,data={};
  try{
   const read=()=>fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});
   const session=TOKEN;
-  const safe=(opt.method||'GET')==='GET'&&!opt.body;
   try{r=await read()}catch(err){if(!safe||controller.signal.aborted||!(err instanceof TypeError))throw err}
   if(safe&&(!r||([502,503,504].includes(r.status)&&!r.headers?.get('Retry-After')))){
    if(r?.body)await r.body.cancel().catch(()=>{});
@@ -368,13 +383,34 @@ async function api(path,opt={}){const headers={'Accept':'application/json','X-Ad
    if(controller.signal.aborted||session!==TOKEN)throw Error();
    r=await read();
   }
-  if(r.status!==204)try{data=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}
+  if(r.status!==204)try{data=await r.json()}catch(err){if(controller.signal.aborted)throw err;if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}
  }catch(err){
-  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');
+  if(controller.signal.aborted){
+   if(path==='/v1/admin/session')throw Error('Le serveur tarde à répondre. Réessayez la connexion.');
+   if(safe)throw Error('Chargement interrompu. Réessayez avec Actualiser.');
+   throw Error('Résultat non confirmé. Vérifiez la rubrique avant de recommencer.');
+  }
   throw err;
  }finally{clearTimeout(timer)}
- if(!r.ok)throw new Error(data.detail||('HTTP '+r.status));return data}
-async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);TOKEN=$('adminToken').value.trim();if(!TOKEN)return;loginBusy=true;try{const initialStats=await api('/v1/admin/stats');sessionStorage.setItem('barkaAdminToken',TOKEN);$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');await refreshAll(initialStats)}catch(e){$('loginStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>';TOKEN=''}finally{loginBusy=false}}
+ if(!r.ok){const e=new Error(data.detail||('HTTP '+r.status));e.status=r.status;throw e}return data}
+async function login(){
+ if(loginBusy)return;
+ clearTimeout(autoLoginTimer);
+ TOKEN=$('adminToken').value.trim();
+ if(!TOKEN)return;
+ loginBusy=true;
+ $('loginStatus').textContent='Connexion…';
+ try{
+  const session=await api('/v1/admin/session');
+  if(session.authenticated!==true)throw Error('Connexion non confirmée. Réessayez.');
+  sessionStorage.setItem('barkaAdminToken',TOKEN);
+  $('loginStatus').textContent='';
+  $('loginCard').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  void refreshAll();
+ }catch(e){$('loginStatus').innerHTML='<span class="bad">'+esc(e.message)+'</span>';TOKEN=''}
+ finally{loginBusy=false}
+}
 function logout(){clearPanelView();sessionStorage.removeItem('barkaAdminToken');TOKEN='';location.reload()}
 let dashboardRefreshing=false;
 async function refreshPage(){
@@ -413,13 +449,14 @@ function loadPanelSection(name,quiet=false){
  if(sectionLoads.has(name))return sectionLoads.get(name);
  if(name==='subscriptions'||name==='resellers')void refreshOfferPrices();
  const get={
-  dashboard:()=>Promise.all([loadStats(),loadSupport()]),
+  dashboard:()=>Promise.all([loadStats(),loadSupport().catch(e=>{$('supportStatus').textContent=e.message})]),
   pricing:loadPricing, suggestions:()=>loadSuggestions(quiet?suggestionOffset:0),
   vpn:loadServices,update:loadUpdate,resellers:loadResellers
  }[name];
  if(!get&&!codes)return;
  const task=codes?loadCodes(name):get();
  const pending=task.catch(e=>{
+  if(name==='dashboard'&&e.status===401){logout();return}
   if(codes)codeRefreshError();
   if(name==='pricing')$('pricingStatus').textContent=e.message;
   if(!quiet)toast(e.message);
@@ -427,21 +464,41 @@ function loadPanelSection(name,quiet=false){
  sectionLoads.set(name,pending);
  return pending;
 }
-async function refreshAll(initialStats){
- try{
-  if(!initialStats&&sectionLoads.has('dashboard'))return sectionLoads.get('dashboard');
-  await loadStats(initialStats);
-  if(!TOKEN)return;
-  void loadSupport().catch(e=>{$('supportStatus').textContent=e.message});
-  void refreshSuggestionBadge().catch(()=>{});
- }catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}
+async function refreshAll(){
+ if(!TOKEN)return;
+ void refreshSuggestionBadge().catch(()=>{});
+ return loadPanelSection('dashboard',true);
 }
-async function loadSupport(){const d=await api('/v1/support/config');if(!$('supportNumber').dataset.dirty)$('supportNumber').value=d.whatsapp_number}
+async function loadSupport(){const d=await api('/v1/admin/support/config');if(!$('supportNumber').dataset.dirty)$('supportNumber').value=d.whatsapp_number}
 async function saveSupport(){const number=$('supportNumber').value.trim();if(!/^[1-9][0-9]{7,14}$/.test(number)){$('supportStatus').textContent='Numéro international invalide.';return}try{await api('/v1/admin/support/config',{method:'PUT',body:JSON.stringify({whatsapp_number:number})});delete $('supportNumber').dataset.dirty;$('supportStatus').textContent='Support enregistré.'}catch(e){$('supportStatus').textContent=e.message}}
 async function openResellerPanel(id){const tab=window.open('about:blank','_blank');if(!tab){alert('Autorisez cette fenêtre pour ouvrir le panel.');return}tab.sessionStorage.clear();tab.opener=null;try{const d=await api('/v1/admin/resellers/'+id+'/session',{method:'POST'});if(tab.closed)return;tab.sessionStorage.setItem('barka_reseller_token',d.token);tab.location.replace('/reseller')}catch(e){tab.close();alert(e.message)}}
 let suggestionOffset=0,suggestionsEnabled=false,suggestionRequest=0;
 function renderSuggestionSwitch(enabled){suggestionsEnabled=enabled;$('suggestionState').textContent=enabled?'Envoi des suggestions ouvert':'Envoi des suggestions fermé';$('suggestionToggle').textContent=enabled?'BLOQUER LES ENVOIS':'DÉBLOQUER LES ENVOIS';$('suggestionToggle').className=enabled?'danger':'secondary'}
-async function loadSuggestions(offset=0){const request=++suggestionRequest;$('suggestionToggle').disabled=true;try{const d=await api('/v1/admin/suggestions?limit=50&offset='+Math.max(0,offset));if(request!==suggestionRequest||document.querySelector('.page.active')?.dataset.page!=='suggestions')return;suggestionOffset=Math.max(0,offset);renderSuggestionSwitch(d.enabled);$('suggestionTotal').textContent=d.total+' suggestion(s)';$('suggestionList').replaceChildren();for(const item of d.items){const row=document.createElement('div');row.className='audit-line';const meta=document.createElement('div');meta.className='small';meta.textContent=(item.sender_name||'Ancienne suggestion sans nom')+' • '+fullDate(item.created_at);const body=document.createElement('p');body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';body.textContent=item.message;row.append(meta,body,moderationButtons(item));$('suggestionList').appendChild(row)}if(!d.items.length)$('suggestionList').textContent='Aucune suggestion sur cette page.';$('suggestionPrev').disabled=suggestionOffset===0;$('suggestionNext').disabled=suggestionOffset+d.items.length>=d.total;$('suggestionToggle').disabled=false;if(d.items.length){await api('/v1/admin/suggestions/read',{method:'POST',body:JSON.stringify({ids:d.items.map(item=>item.id)})})}await refreshSuggestionBadge()}catch(e){if(request===suggestionRequest)$('suggestionState').textContent=e.message}}
+async function loadSuggestions(offset=0){const request=++suggestionRequest;$('suggestionToggle').disabled=true;try{const d=await api('/v1/admin/suggestions?limit=50&offset='+Math.max(0,offset));if(request!==suggestionRequest||document.querySelector('.page.active')?.dataset.page!=='suggestions')return;suggestionOffset=Math.max(0,offset);renderSuggestionSwitch(d.enabled);$('suggestionTotal').textContent=d.total+' suggestion(s)';$('suggestionList').replaceChildren();for(const item of d.items){const row=document.createElement('div');row.className='audit-line';const meta=document.createElement('div');meta.className='small';meta.textContent=(item.sender_name||'Ancienne suggestion sans nom')+' • '+fullDate(item.created_at);const body=document.createElement('p');body.style.whiteSpace='pre-wrap';body.style.overflowWrap='anywhere';body.textContent=item.message;row.append(meta,body,moderationButtons(item));$('suggestionList').appendChild(row)}if(!d.items.length)$('suggestionList').textContent='Aucune suggestion sur cette page.';$('suggestionPrev').disabled=suggestionOffset===0;$('suggestionNext').disabled=suggestionOffset+d.items.length>=d.total;$('suggestionToggle').disabled=false;
+  delete $('suggestionToggle').dataset.retry;
+  ++suggestionBadgeRequest;
+  if(Number.isInteger(d.unread))renderSuggestionBadge(d.unread);
+  const ids=d.items.filter(item=>item.read_at==null).map(item=>item.id);
+  if(ids.length)void markVisibleSuggestions(ids,request);
+ }catch(e){
+  if(request!==suggestionRequest)return;
+  $('suggestionState').textContent=e.message;
+  const button=$('suggestionToggle');
+  button.dataset.retry=String(Math.max(0,offset));
+  button.textContent='RÉESSAYER';
+  button.disabled=false;
+ }
+}
+async function markVisibleSuggestions(ids,request){
+ try{
+  const result=await api('/v1/admin/suggestions/read',{method:'POST',body:JSON.stringify({ids})});
+  if(request!==suggestionRequest)return;
+  ++suggestionBadgeRequest;
+  renderSuggestionBadge(result.unread);
+ }catch{
+  if(request===suggestionRequest)$('suggestionState').textContent='Messages chargés. Lecture non confirmée.';
+ }
+}
 let moderationOffset=0;
 function moderationButtons(item){
  const box=document.createElement('div');box.className='toolbar';
@@ -468,8 +525,11 @@ async function loadModeration(offset=0){
 function renderSuggestionBadge(count){const badge=$('suggestionBadge');badge.hidden=count===0;badge.textContent=count>99?'99+':String(count);badge.setAttribute('aria-label',count+' suggestions non lues')}
 let suggestionBadgeRequest=0;
 async function refreshSuggestionBadge(){const request=++suggestionBadgeRequest;const d=await api('/v1/admin/suggestions/unread');if(request===suggestionBadgeRequest)renderSuggestionBadge(d.unread)}
-async function resetSuggestions(){if(!confirm('Supprimer définitivement toutes les suggestions et remettre leur compteur à zéro ?'))return;$('suggestionReset').disabled=true;++suggestionRequest;try{await api('/v1/admin/suggestions/reset',{method:'POST',body:JSON.stringify({confirmation:'SUPPRIMER'})});await loadSuggestions(0);await refreshSuggestionBadge();toast('Suggestions réinitialisées')}catch(e){alert(e.message)}finally{$('suggestionReset').disabled=false}}
-async function toggleSuggestions(){const enabled=!suggestionsEnabled;$('suggestionToggle').disabled=true;try{const d=await api('/v1/admin/suggestions/config',{method:'PUT',body:JSON.stringify({enabled})});renderSuggestionSwitch(d.enabled);toast(d.enabled?'Suggestions ouvertes':'Suggestions fermées')}catch(e){alert(e.message)}finally{$('suggestionToggle').disabled=false}}
+async function resetSuggestions(){if(!confirm('Supprimer définitivement toutes les suggestions et remettre leur compteur à zéro ?'))return;$('suggestionReset').disabled=true;++suggestionRequest;try{await api('/v1/admin/suggestions/reset',{method:'POST',body:JSON.stringify({confirmation:'SUPPRIMER'})});await loadSuggestions(0);toast('Suggestions réinitialisées')}catch(e){alert(e.message)}finally{$('suggestionReset').disabled=false}}
+async function toggleSuggestions(){
+ const retry=$('suggestionToggle').dataset.retry;
+ if(retry!==undefined)return loadSuggestions(Number(retry));
+ const enabled=!suggestionsEnabled;$('suggestionToggle').disabled=true;try{const d=await api('/v1/admin/suggestions/config',{method:'PUT',body:JSON.stringify({enabled})});renderSuggestionSwitch(d.enabled);toast(d.enabled?'Suggestions ouvertes':'Suggestions fermées')}catch(e){alert(e.message)}finally{$('suggestionToggle').disabled=false}}
 let statsRequest=0;
 async function loadStats(initialStats){
   const request=++statsRequest;
@@ -1447,9 +1507,9 @@ document.querySelector('.page[data-page="update"]').addEventListener('input',e=>
 if(TOKEN){$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');restorePanelView();
  if(document.querySelector('.page.active')?.dataset.page==='dashboard')refreshAll().catch(()=>logout());
  else void refreshSuggestionBadge().catch(()=>{})}
-setInterval(()=>{if(TOKEN&&!document.hidden)refreshSuggestionBadge().catch(()=>{})},15000);
+setInterval(()=>{if(TOKEN&&!loginBusy&&!document.hidden)refreshSuggestionBadge().catch(()=>{})},15000);
 function syncVisiblePanel(returning=false){
- if(!TOKEN||document.hidden||dashboardRefreshing||pricingBusy||vpnBusy)return;
+ if(!TOKEN||document.hidden||$('app').classList.contains('hidden')||dashboardRefreshing||pricingBusy||vpnBusy)return;
  const page=document.querySelector('.page.active')?.dataset.page;
  if(page==='update'&&(updatePending||updateSaving||apkUploading||$('noticeSend').disabled))return;
  if(!page||page==='suggestions'||(page==='vpn'&&!returning))return;

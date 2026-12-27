@@ -40,7 +40,7 @@ from .app_updates import (
     set_orange_ip_indicator,
 )
 
-from .request_protection import protect_request
+from .request_protection import panel_admin, panel_login, panel_read, protect_request
 from .config import settings
 from .db import connect, init_db, transaction
 from .saspay import SasPayError, create_payment, get_payment
@@ -551,10 +551,10 @@ def admin_redeem_codes(body: AdminRedeemCodeRequest):
 @app.get(
     "/v1/admin/redeem-codes",
     response_model=list[AdminRedeemCodeListItem],
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(panel_admin)],
 )
-def admin_redeem_codes_list(limit: int = 100, offset: int = 0):
-    return list_redeem_codes(limit, offset=offset)
+async def admin_redeem_codes_list(limit: int = 100, offset: int = 0):
+    return await panel_read(list_redeem_codes, limit, offset=offset)
 
 
 @app.post(
@@ -587,9 +587,14 @@ def admin_redeem_code_delete(body: AdminCodeRevokeRequest):
     return AdminCodeRevokeResponse(success=success, message=message)
 
 
-@app.get("/v1/admin/stats", dependencies=[Depends(require_admin)])
-def admin_stats():
-    return admin_stats_extended()
+@app.get("/v1/admin/session", dependencies=[Depends(panel_admin)])
+async def admin_session():
+    return {"authenticated": True}
+
+
+@app.get("/v1/admin/stats", dependencies=[Depends(panel_admin)])
+async def admin_stats():
+    return await panel_read(admin_stats_extended)
 
 
 @app.post("/v1/admin/stats/reset", dependencies=[Depends(require_admin)])
@@ -606,10 +611,10 @@ def admin_stats_reset(body: AdminStatsResetRequest):
 @app.get(
     "/v1/admin/codes",
     response_model=list[AdminCodeListItem],
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(panel_admin)],
 )
-def admin_codes_list(limit: int = 100, offset: int = 0):
-    return list_activation_codes(limit, offset=offset, own_only=True)
+async def admin_codes_list(limit: int = 100, offset: int = 0):
+    return await panel_read(list_activation_codes, limit, offset=offset, own_only=True)
 
 
 @app.post(
@@ -644,10 +649,10 @@ def admin_code_delete(body: AdminCodeRevokeRequest):
 
 @app.get(
     "/v1/admin/resellers",
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(panel_admin)],
 )
-def admin_resellers_list():
-    return list_resellers()
+async def admin_resellers_list():
+    return await panel_read(list_resellers)
 
 
 @app.post(
@@ -706,11 +711,11 @@ def admin_reseller_delete(reseller_id: int, body: AdminStatsResetRequest):
     return {"success": True, "message": "Sous-panel et codes supprimés. Les accès associés sont révoqués."}
 
 
-@app.get("/v1/admin/resellers/{reseller_id}/credentials", dependencies=[Depends(require_admin)])
-def admin_reseller_credentials(reseller_id: int, response: Response):
+@app.get("/v1/admin/resellers/{reseller_id}/credentials", dependencies=[Depends(panel_admin)])
+async def admin_reseller_credentials(reseller_id: int, response: Response):
     response.headers["Cache-Control"] = "no-store"
     try:
-        return reseller_credentials(reseller_id)
+        return await panel_read(reseller_credentials, reseller_id)
     except ValueError as exc:
         raise HTTPException(404, str(exc)) from exc
 
@@ -756,17 +761,21 @@ def admin_reseller_renew(reseller_id: int, body: AdminResellerRenewRequest):
         raise HTTPException(400, str(exc)) from exc
 
 
-@app.get("/v1/admin/resellers/{reseller_id}/codes", dependencies=[Depends(require_admin)], response_model=list[AdminCodeListItem])
-def admin_reseller_codes(reseller_id: int, limit: int = 100, offset: int = 0):
-    return list_reseller_codes(reseller_id, limit, offset)
+@app.get("/v1/admin/resellers/{reseller_id}/codes", dependencies=[Depends(panel_admin)], response_model=list[AdminCodeListItem])
+async def admin_reseller_codes(reseller_id: int, limit: int = 100, offset: int = 0):
+    return await panel_read(list_reseller_codes, reseller_id, limit, offset)
 
 
 @app.post("/v1/reseller/login")
-def reseller_login(body: ResellerLoginRequest, request: Request):
+async def reseller_login(body: ResellerLoginRequest, request: Request):
     try:
-        return login_reseller(body.username, body.password, request.client.host if request.client else None)
+        return await panel_login(login_reseller, body.username, body.password, request.client.host if request.client else None)
     except ValueError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
+
+
+async def panel_reseller(authorization: str | None = Header(default=None)):
+    return await panel_read(require_reseller, authorization)
 
 
 @app.post("/v1/reseller/logout")
@@ -784,7 +793,11 @@ def reseller_account(account: dict = Depends(require_reseller)):
 
 
 @app.get("/v1/reseller/overview")
-def reseller_overview(account: dict = Depends(require_reseller), limit: int = 200):
+async def reseller_overview(account: dict = Depends(panel_reseller), limit: int = 200):
+    return await panel_read(_reseller_overview, account, limit)
+
+
+def _reseller_overview(account, limit):
     # Same role checks and public fields as the individual endpoints.
     owner = int(account["id"])
     codes = list_reseller_codes(owner, max(1, min(limit, 200)), 0)
@@ -811,18 +824,18 @@ def reseller_stats_reset(body: AdminStatsResetRequest, account: dict = Depends(r
     "/v1/reseller/codes",
     response_model=list[AdminCodeListItem],
 )
-def reseller_codes_list(
+async def reseller_codes_list(
     limit: int = 200,
     offset: int = 0,
-    account: dict = Depends(require_reseller),
+    account: dict = Depends(panel_reseller),
 ):
-    return list_reseller_codes(int(account["id"]), limit, offset)
+    return await panel_read(list_reseller_codes, int(account["id"]), limit, offset)
 
 
 @app.get("/v1/reseller/quota")
-def reseller_remaining_quota(response: Response, account: dict = Depends(require_reseller)):
+async def reseller_remaining_quota(response: Response, account: dict = Depends(panel_reseller)):
     response.headers["Cache-Control"] = "no-store"
-    return reseller_quota(int(account["id"]))
+    return await panel_read(reseller_quota, int(account["id"]))
 
 
 @app.post("/v1/reseller/codes/subscription")
@@ -908,9 +921,9 @@ def reseller_filter_delete(body: FilterRequest, account: dict = Depends(require_
     return filtered_codes(body, int(account["id"]), delete=True)
 
 
-@app.get("/v1/admin/resellers/{reseller_id}/details", dependencies=[Depends(require_admin)])
-def admin_reseller_details(reseller_id: int):
-    return reseller_details(reseller_id)
+@app.get("/v1/admin/resellers/{reseller_id}/details", dependencies=[Depends(panel_admin)])
+async def admin_reseller_details(reseller_id: int):
+    return await panel_read(reseller_details, reseller_id)
 
 
 from pydantic import BaseModel as AnnouncementModel, Field as AnnouncementField
@@ -1099,8 +1112,12 @@ def admin_app_update_get():
     return get_app_update_admin()
 
 
-@app.get("/v1/admin/app-update/overview", dependencies=[Depends(require_admin)])
-def admin_update_overview(response: Response):
+@app.get("/v1/admin/app-update/overview", dependencies=[Depends(panel_admin)])
+async def admin_update_overview(response: Response):
+    return await panel_read(_admin_update_overview, response)
+
+
+def _admin_update_overview(response):
     # Serve metadata only. Avoid taking the writer lock to read the sharing URL.
     response.headers["Cache-Control"] = "no-store"
     cx = connect()
@@ -1238,6 +1255,10 @@ _panel_gzip = {html: gzip.compress(html.encode("utf-8"), compresslevel=5, mtime=
 
 
 @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
+async def serve_admin_panel(request: Request):
+    return admin_panel(request)
+
+
 def admin_panel(request: Request = None):
     content, encoding = _panel_page(ADMIN_PANEL_HTML, request)
     return HTMLResponse(
@@ -1302,6 +1323,10 @@ def import_custom_share(body: CustomLookup, response: Response):
 
 
 @app.get("/reseller", response_class=HTMLResponse, include_in_schema=False)
+async def serve_reseller_panel(request: Request):
+    return reseller_panel(request)
+
+
 def reseller_panel(request: Request = None):
     content, encoding = _panel_page(RESELLER_PANEL_HTML, request)
     return HTMLResponse(

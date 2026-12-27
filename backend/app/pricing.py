@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from .db import connect, transaction
 from .plans import PLANS
 from .security import require_admin
+from .request_protection import panel_admin, panel_read
 
 DEFAULT_PRICES = {**{key: plan['amount'] for key, plan in PLANS.items()},
                   'reseller_1m': 5000, 'reseller_2m': 10000}
@@ -126,10 +127,10 @@ def public_pricing(response: Response):
     return catalog
 
 
-@router.get('/v1/admin/pricing', dependencies=[Depends(require_admin)])
-def admin_pricing(response: Response):
+@router.get('/v1/admin/pricing', dependencies=[Depends(panel_admin)])
+async def admin_pricing(response: Response):
     response.headers['Cache-Control'] = 'no-store, max-age=0'
-    return get_catalog()
+    return await panel_read(get_catalog)
 
 
 @router.put('/v1/admin/pricing', dependencies=[Depends(require_admin)])

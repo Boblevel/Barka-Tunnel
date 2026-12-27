@@ -12,10 +12,16 @@ def next_month(timestamp: int) -> int:
                             day=min(start.day, calendar.monthrange(year, month)[1])).timestamp())
 
 
-def current_period(cx, account, now: int):
+class QuotaUpdateRequired(Exception):
+    """Retry against fresh state in a write transaction."""
+
+
+def current_period(cx, account, now: int, *, read_only=False):
     if int(account['expires_at']) <= now:
         return None
     row = cx.execute("SELECT * FROM reseller_quota_periods WHERE reseller_id=? ORDER BY starts_at DESC LIMIT 1", (account['id'],)).fetchone()
+    if read_only and (not row or row['ends_at'] != account['expires_at']):
+        raise QuotaUpdateRequired
     if not row:
         cx.execute("INSERT INTO reseller_quota_periods(reseller_id,starts_at,ends_at,code_limit,used) VALUES(?,?,?,?,0)",
                    (account['id'], now, account['expires_at'], 30))
@@ -41,6 +47,16 @@ def current_period(cx, account, now: int):
         AND a.deleted_at IS NOT NULL
         AND (CAST(s.value AS INTEGER)>? OR (CAST(s.value AS INTEGER)=0 AND a.redeemed_at IS NOT NULL))""",
         (account['id'],baseline_id,now)).fetchone()[0]
+    if read_only:
+        # Manual adjustments have their own expiry bookkeeping. Always let
+        # the original transaction handle those, as well as changed usage.
+        if used != period['used'] or cx.execute(
+            "SELECT 1 FROM admin_state WHERE key IN (?,?) LIMIT 1",
+            (f"quota_reset_expirations_{account['id']}", f"quota_manual_cap_{account['id']}"),
+        ).fetchone():
+            raise QuotaUpdateRequired
+        period['remaining'] = max(0, period['code_limit'] - used)
+        return period
     used = settle_pre_reset_expirations(cx, account['id'], baseline_id, now, used)
     if used != period['used']:
         cx.execute("UPDATE reseller_quota_periods SET used=? WHERE id=?",(used,row['id']))
@@ -115,8 +131,8 @@ def grant_month(cx, reseller_id: int, start: int, end: int, limit: int):
     )
 
 
-def summary(cx, account, now: int) -> dict:
-    period = current_period(cx, account, now)
+def summary(cx, account, now: int, *, read_only=False) -> dict:
+    period = current_period(cx, account, now, read_only=read_only)
     if period is None:
         return {'limit': 0, 'used': 0, 'remaining': 0, 'starts_at': None, 'ends_at': None}
     return {'limit': period['code_limit'], 'used': period['used'],

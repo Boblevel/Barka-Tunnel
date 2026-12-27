@@ -370,9 +370,10 @@
       "async function refreshAll(initialStats){try{await Promise.all([loadStats(initialStats),loadCodes(),loadResellers(),loadServices(),loadUpdate(),loadPricing(),loadSupport(),refreshSuggestionBadge()])}catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}}\nasync function loadSupport()",
       "const sectionLoads=new Map();\nfunction loadPanelSection(name){\n if(['subscriptions','codes','redeem'].includes(name))return loadCodes(name).catch(codeRefreshError);\n if(!['resellers','vpn','update'].includes(name))return;\n if(sectionLoads.has(name)){\n  if(name==='update')loadNotices();\n  return sectionLoads.get(name);\n }\n const get={vpn:loadServices,update:loadUpdate,resellers:loadResellers}[name];\n const pending=get().then(()=>{if(name==='resellers')sectionLoads.delete(name);return true}).catch(e=>{sectionLoads.delete(name);toast(e.message);return false});\n sectionLoads.set(name,pending);\n return pending;\n}\nasync function refreshAll(initialStats){\n try{\n  await loadStats(initialStats);\n  if(!TOKEN)return;\n  void loadSupport().catch(e=>{$('supportStatus').textContent=e.message});\n  void refreshSuggestionBadge().catch(()=>{});\n }catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}\n}\nasync function loadSupport()",
       "const sectionLoads=new Map();\nfunction loadPanelSection(name){\n if(name==='subscriptions'||name==='resellers')void refreshOfferPrices();\n if(['subscriptions','codes','redeem'].includes(name))return loadCodes(name).catch(codeRefreshError);\n if(!['resellers','vpn','update'].includes(name))return;\n if(sectionLoads.has(name)){\n  if(name==='update')loadNotices();\n  return sectionLoads.get(name);\n }\n const get={vpn:loadServices,update:loadUpdate,resellers:loadResellers}[name];\n const pending=get().then(()=>{if(name==='resellers')sectionLoads.delete(name);return true}).catch(e=>{sectionLoads.delete(name);toast(e.message);return false});\n sectionLoads.set(name,pending);\n return pending;\n}\nasync function refreshAll(initialStats){\n try{\n  await loadStats(initialStats);\n  if(!TOKEN)return;\n  void loadSupport().catch(e=>{$('supportStatus').textContent=e.message});\n  void refreshSuggestionBadge().catch(()=>{});\n }catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}\n}\nasync function loadSupport()",
-      "const sectionLoads=new Map();\nfunction loadPanelSection(name){\n if(name==='subscriptions'||name==='resellers')void refreshOfferPrices();\n if(['subscriptions','codes','redeem'].includes(name))return loadCodes(name).catch(codeRefreshError);\n if(!['resellers','vpn','update'].includes(name))return;\n if(sectionLoads.has(name)){\n  if(name==='update'&&!updatePending)void loadNotices();\n  return sectionLoads.get(name);\n }\n const get={vpn:loadServices,update:loadUpdate,resellers:loadResellers}[name];\n const pending=get().then(()=>{if(name==='resellers')sectionLoads.delete(name);return true}).catch(e=>{sectionLoads.delete(name);toast(e.message);return false});\n sectionLoads.set(name,pending);\n return pending;\n}\nasync function refreshAll(initialStats){\n try{\n  await loadStats(initialStats);\n  if(!TOKEN)return;\n  void loadSupport().catch(e=>{$('supportStatus').textContent=e.message});\n  void refreshSuggestionBadge().catch(()=>{});\n }catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}\n}\nasync function loadSupport()"
+      "const sectionLoads=new Map();\nfunction loadPanelSection(name){\n if(name==='subscriptions'||name==='resellers')void refreshOfferPrices();\n if(['subscriptions','codes','redeem'].includes(name))return loadCodes(name).catch(codeRefreshError);\n if(!['resellers','vpn','update'].includes(name))return;\n if(sectionLoads.has(name)){\n  if(name==='update'&&!updatePending)void loadNotices();\n  return sectionLoads.get(name);\n }\n const get={vpn:loadServices,update:loadUpdate,resellers:loadResellers}[name];\n const pending=get().then(()=>{if(name==='resellers')sectionLoads.delete(name);return true}).catch(e=>{sectionLoads.delete(name);toast(e.message);return false});\n sectionLoads.set(name,pending);\n return pending;\n}\nasync function refreshAll(initialStats){\n try{\n  await loadStats(initialStats);\n  if(!TOKEN)return;\n  void loadSupport().catch(e=>{$('supportStatus').textContent=e.message});\n  void refreshSuggestionBadge().catch(()=>{});\n }catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}\n}\nasync function loadSupport()",
+      "const sectionLoads=new Map();\nfunction loadPanelSection(name,quiet=false){\n const codes=['subscriptions','codes','redeem'].includes(name);\n if(codes)for(const other of ['subscriptions','codes','redeem'])if(other!==name)sectionLoads.delete(other);\n if(sectionLoads.has(name))return sectionLoads.get(name);\n if(name==='subscriptions'||name==='resellers')void refreshOfferPrices();\n const get={\n  dashboard:()=>Promise.all([loadStats(),loadSupport()]),\n  pricing:loadPricing, suggestions:()=>loadSuggestions(quiet?suggestionOffset:0),\n  vpn:loadServices,update:loadUpdate,resellers:loadResellers\n }[name];\n if(!get&&!codes)return;\n const task=codes?loadCodes(name):get();\n const pending=task.catch(e=>{\n  if(codes)codeRefreshError();\n  if(name==='pricing')$('pricingStatus').textContent=e.message;\n  if(!quiet)toast(e.message);\n }).finally(()=>{if(sectionLoads.get(name)===pending)sectionLoads.delete(name)});\n sectionLoads.set(name,pending);\n return pending;\n}\nasync function refreshAll(initialStats){\n try{\n  if(!initialStats&&sectionLoads.has('dashboard'))return sectionLoads.get('dashboard');\n  await loadStats(initialStats);\n  if(!TOKEN)return;\n  void loadSupport().catch(e=>{$('supportStatus').textContent=e.message});\n  void refreshSuggestionBadge().catch(()=>{});\n }catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}\n}\nasync function loadSupport()"
     ],
-    "new": "const sectionLoads=new Map();\nfunction loadPanelSection(name,quiet=false){\n const codes=['subscriptions','codes','redeem'].includes(name);\n if(codes)for(const other of ['subscriptions','codes','redeem'])if(other!==name)sectionLoads.delete(other);\n if(sectionLoads.has(name))return sectionLoads.get(name);\n if(name==='subscriptions'||name==='resellers')void refreshOfferPrices();\n const get={\n  dashboard:()=>Promise.all([loadStats(),loadSupport()]),\n  pricing:loadPricing, suggestions:()=>loadSuggestions(quiet?suggestionOffset:0),\n  vpn:loadServices,update:loadUpdate,resellers:loadResellers\n }[name];\n if(!get&&!codes)return;\n const task=codes?loadCodes(name):get();\n const pending=task.catch(e=>{\n  if(codes)codeRefreshError();\n  if(name==='pricing')$('pricingStatus').textContent=e.message;\n  if(!quiet)toast(e.message);\n }).finally(()=>{if(sectionLoads.get(name)===pending)sectionLoads.delete(name)});\n sectionLoads.set(name,pending);\n return pending;\n}\nasync function refreshAll(initialStats){\n try{\n  if(!initialStats&&sectionLoads.has('dashboard'))return sectionLoads.get('dashboard');\n  await loadStats(initialStats);\n  if(!TOKEN)return;\n  void loadSupport().catch(e=>{$('supportStatus').textContent=e.message});\n  void refreshSuggestionBadge().catch(()=>{});\n }catch(e){if(String(e.message).includes('refusé'))logout();else alert(e.message)}\n}\nasync function loadSupport()"
+    "new": "const sectionLoads=new Map();\nfunction loadPanelSection(name,quiet=false){\n const codes=['subscriptions','codes','redeem'].includes(name);\n if(codes)for(const other of ['subscriptions','codes','redeem'])if(other!==name)sectionLoads.delete(other);\n if(sectionLoads.has(name))return sectionLoads.get(name);\n if(name==='subscriptions'||name==='resellers')void refreshOfferPrices();\n const get={\n  dashboard:()=>Promise.all([loadStats(),loadSupport().catch(e=>{$('supportStatus').textContent=e.message})]),\n  pricing:loadPricing, suggestions:()=>loadSuggestions(quiet?suggestionOffset:0),\n  vpn:loadServices,update:loadUpdate,resellers:loadResellers\n }[name];\n if(!get&&!codes)return;\n const task=codes?loadCodes(name):get();\n const pending=task.catch(e=>{\n  if(name==='dashboard'&&e.status===401){logout();return}\n  if(codes)codeRefreshError();\n  if(name==='pricing')$('pricingStatus').textContent=e.message;\n  if(!quiet)toast(e.message);\n }).finally(()=>{if(sectionLoads.get(name)===pending)sectionLoads.delete(name)});\n sectionLoads.set(name,pending);\n return pending;\n}\nasync function refreshAll(){\n if(!TOKEN)return;\n void refreshSuggestionBadge().catch(()=>{});\n return loadPanelSection('dashboard',true);\n}\nasync function loadSupport()"
   },
   {
     "file": "admin_panel.py",
@@ -409,9 +410,10 @@
   {
     "file": "admin_panel.py",
     "old": [
-      "async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);TOKEN=$('adminToken').value.trim();if(!TOKEN)return;loginBusy=true;try{await api('/v1/admin/stats');sessionStorage.setItem('barkaAdminToken',TOKEN);$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');await refreshAll()}catch(e){$('loginStatus').innerHTML='<span class=\"bad\">'+esc(e.message)+'</span>';TOKEN=''}finally{loginBusy=false}}"
+      "async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);TOKEN=$('adminToken').value.trim();if(!TOKEN)return;loginBusy=true;try{await api('/v1/admin/stats');sessionStorage.setItem('barkaAdminToken',TOKEN);$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');await refreshAll()}catch(e){$('loginStatus').innerHTML='<span class=\"bad\">'+esc(e.message)+'</span>';TOKEN=''}finally{loginBusy=false}}",
+      "async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);TOKEN=$('adminToken').value.trim();if(!TOKEN)return;loginBusy=true;try{const initialStats=await api('/v1/admin/stats');sessionStorage.setItem('barkaAdminToken',TOKEN);$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');await refreshAll(initialStats)}catch(e){$('loginStatus').innerHTML='<span class=\"bad\">'+esc(e.message)+'</span>';TOKEN=''}finally{loginBusy=false}}"
     ],
-    "new": "async function login(){if(loginBusy)return;clearTimeout(autoLoginTimer);TOKEN=$('adminToken').value.trim();if(!TOKEN)return;loginBusy=true;try{const initialStats=await api('/v1/admin/stats');sessionStorage.setItem('barkaAdminToken',TOKEN);$('loginCard').classList.add('hidden');$('app').classList.remove('hidden');await refreshAll(initialStats)}catch(e){$('loginStatus').innerHTML='<span class=\"bad\">'+esc(e.message)+'</span>';TOKEN=''}finally{loginBusy=false}}"
+    "new": "async function login(){\n if(loginBusy)return;\n clearTimeout(autoLoginTimer);\n TOKEN=$('adminToken').value.trim();\n if(!TOKEN)return;\n loginBusy=true;\n $('loginStatus').textContent='Connexion…';\n try{\n  const session=await api('/v1/admin/session');\n  if(session.authenticated!==true)throw Error('Connexion non confirmée. Réessayez.');\n  sessionStorage.setItem('barkaAdminToken',TOKEN);\n  $('loginStatus').textContent='';\n  $('loginCard').classList.add('hidden');\n  $('app').classList.remove('hidden');\n  void refreshAll();\n }catch(e){$('loginStatus').innerHTML='<span class=\"bad\">'+esc(e.message)+'</span>';TOKEN=''}\n finally{loginBusy=false}\n}"
   },
   {
     "file": "admin_panel.py",
@@ -445,17 +447,19 @@
   {
     "file": "request_protection.py",
     "old": [
-      "consume_limits([(path + ':ip', ip, ip_maximum, seconds)])"
+      "consume_limits([(path + ':ip', ip, ip_maximum, seconds)])",
+      "await run_in_threadpool(consume_limits, [(path + ':ip', ip, ip_maximum, seconds)])"
     ],
-    "new": "await run_in_threadpool(consume_limits, [(path + ':ip', ip, ip_maximum, seconds)])"
+    "new": "dispatch = panel_login if path == '/v1/reseller/login' else run_in_threadpool\n    await dispatch(consume_limits, [(path + ':ip', ip, ip_maximum, seconds)])"
   },
   {
     "file": "request_protection.py",
     "old": [
       "    except ValueError:\n        return\n    if isinstance(body, dict) and isinstance(body.get('device_id'), str):\n        from .moderation import app_blocked\n        with transaction() as cx:\n            if app_blocked(cx, body['device_id'].strip()):\n                raise HTTPException(403, 'Accès suspendu. Contact : barkatunnel@gmail.com')\n    if isinstance(body, dict) and isinstance(body.get(field), str):\n        identity = body[field].strip().casefold() if field == 'username' else body[field]\n        consume_limits([(path + ':identity', identity, maximum, seconds)])\n",
-      "    except ValueError:\n        return\n    # Keep SQLite waits off the async loop shared by all requests.\n    await run_in_threadpool(_check_body, body, path, field, maximum, seconds)\n\n\ndef _check_body(body, path, field, maximum, seconds):\n    if isinstance(body, dict) and isinstance(body.get('device_id'), str):\n        from .moderation import app_blocked\n        with transaction() as cx:\n            if app_blocked(cx, body['device_id'].strip()):\n                raise HTTPException(403, 'Accès suspendu. Contact : barkatunnel@gmail.com')\n    if isinstance(body, dict) and isinstance(body.get(field), str):\n        identity = body[field].strip().casefold() if field == 'username' else body[field]\n        consume_limits([(path + ':identity', identity, maximum, seconds)])\n"
+      "    except ValueError:\n        return\n    # Keep SQLite waits off the async loop shared by all requests.\n    await run_in_threadpool(_check_body, body, path, field, maximum, seconds)\n\n\ndef _check_body(body, path, field, maximum, seconds):\n    if isinstance(body, dict) and isinstance(body.get('device_id'), str):\n        from .moderation import app_blocked\n        with transaction() as cx:\n            if app_blocked(cx, body['device_id'].strip()):\n                raise HTTPException(403, 'Accès suspendu. Contact : barkatunnel@gmail.com')\n    if isinstance(body, dict) and isinstance(body.get(field), str):\n        identity = body[field].strip().casefold() if field == 'username' else body[field]\n        consume_limits([(path + ':identity', identity, maximum, seconds)])\n",
+      "    except ValueError:\n        return\n    # Keep SQLite waits off the async loop shared by all requests.\n    await run_in_threadpool(_check_body, body, path, field, maximum, seconds)\n\n\ndef _check_body(body, path, field, maximum, seconds):\n    # Keep the IP check before reading the body. Validate moderation and\n    # charge the same device limit in a single transaction before redemption.\n    if path == '/v1/activation/redeem' and isinstance(body, dict) and isinstance(body.get('device_id'), str):\n        device = body['device_id']\n        consume_limits([(path + ':identity', device, maximum, seconds)], activation_device=device.strip())\n        return\n    if isinstance(body, dict) and isinstance(body.get('device_id'), str):\n        from .moderation import app_blocked\n        with transaction() as cx:\n            if app_blocked(cx, body['device_id'].strip()):\n                raise HTTPException(403, 'Accès suspendu. Contact : barkatunnel@gmail.com')\n    if isinstance(body, dict) and isinstance(body.get(field), str):\n        identity = body[field].strip().casefold() if field == 'username' else body[field]\n        consume_limits([(path + ':identity', identity, maximum, seconds)])\n"
     ],
-    "new": "    except ValueError:\n        return\n    # Keep SQLite waits off the async loop shared by all requests.\n    await run_in_threadpool(_check_body, body, path, field, maximum, seconds)\n\n\ndef _check_body(body, path, field, maximum, seconds):\n    # Keep the IP check before reading the body. Validate moderation and\n    # charge the same device limit in a single transaction before redemption.\n    if path == '/v1/activation/redeem' and isinstance(body, dict) and isinstance(body.get('device_id'), str):\n        device = body['device_id']\n        consume_limits([(path + ':identity', device, maximum, seconds)], activation_device=device.strip())\n        return\n    if isinstance(body, dict) and isinstance(body.get('device_id'), str):\n        from .moderation import app_blocked\n        with transaction() as cx:\n            if app_blocked(cx, body['device_id'].strip()):\n                raise HTTPException(403, 'Accès suspendu. Contact : barkatunnel@gmail.com')\n    if isinstance(body, dict) and isinstance(body.get(field), str):\n        identity = body[field].strip().casefold() if field == 'username' else body[field]\n        consume_limits([(path + ':identity', identity, maximum, seconds)])\n"
+    "new": "    except ValueError:\n        return\n    # Keep SQLite waits off the async loop shared by all requests.\n    await dispatch(_check_body, body, path, field, maximum, seconds)\n\n\ndef _check_body(body, path, field, maximum, seconds):\n    # Keep the IP check before reading the body. Validate moderation and\n    # charge the same device limit in a single transaction before redemption.\n    if path == '/v1/activation/redeem' and isinstance(body, dict) and isinstance(body.get('device_id'), str):\n        device = body['device_id']\n        consume_limits([(path + ':identity', device, maximum, seconds)], activation_device=device.strip())\n        return\n    if isinstance(body, dict) and isinstance(body.get('device_id'), str):\n        from .moderation import app_blocked\n        with transaction() as cx:\n            if app_blocked(cx, body['device_id'].strip()):\n                raise HTTPException(403, 'Accès suspendu. Contact : barkatunnel@gmail.com')\n    if isinstance(body, dict) and isinstance(body.get(field), str):\n        identity = body[field].strip().casefold() if field == 'username' else body[field]\n        consume_limits([(path + ':identity', identity, maximum, seconds)])\n"
   },
   {
     "file": "main.py",
@@ -532,9 +536,10 @@
     "old": [
       "setInterval(()=>{if(TOKEN)Promise.all([loadCodes(),loadResellers()]).catch(()=>{})},60000);",
       "setInterval(()=>{\n if(!TOKEN||document.hidden)return;\n const page=document.querySelector('.page.active')?.dataset.page;\n if(page==='resellers')loadResellers().catch(()=>{});\n if(['subscriptions','codes','redeem'].includes(page))loadCodes(page).catch(codeRefreshError);\n},60000);",
-      "setInterval(()=>{\n if(!TOKEN||document.hidden)return;\n const page=document.querySelector('.page.active')?.dataset.page;\n if(page==='subscriptions'||page==='resellers')void refreshOfferPrices();\n if(page==='resellers')loadResellers().catch(()=>{});\n if(['subscriptions','codes','redeem'].includes(page))loadCodes(page).catch(codeRefreshError);\n},60000);"
+      "setInterval(()=>{\n if(!TOKEN||document.hidden)return;\n const page=document.querySelector('.page.active')?.dataset.page;\n if(page==='subscriptions'||page==='resellers')void refreshOfferPrices();\n if(page==='resellers')loadResellers().catch(()=>{});\n if(['subscriptions','codes','redeem'].includes(page))loadCodes(page).catch(codeRefreshError);\n},60000);",
+      "function syncVisiblePanel(returning=false){\n if(!TOKEN||document.hidden||dashboardRefreshing||pricingBusy||vpnBusy)return;\n const page=document.querySelector('.page.active')?.dataset.page;\n if(page==='update'&&(updatePending||updateSaving||apkUploading||$('noticeSend').disabled))return;\n if(!page||page==='suggestions'||(page==='vpn'&&!returning))return;\n if(returning&&['subscriptions','codes','redeem'].includes(page))return;\n if(page==='resellers'&&selectedResellerId)return;\n if(document.activeElement?.matches('input,textarea,select,[contenteditable=true]'))return;\n void loadPanelSection(page,true);\n}\ndocument.addEventListener('visibilitychange',()=>syncVisiblePanel(true));\nsetInterval(()=>syncVisiblePanel(),30000);"
     ],
-    "new": "function syncVisiblePanel(returning=false){\n if(!TOKEN||document.hidden||dashboardRefreshing||pricingBusy||vpnBusy)return;\n const page=document.querySelector('.page.active')?.dataset.page;\n if(page==='update'&&(updatePending||updateSaving||apkUploading||$('noticeSend').disabled))return;\n if(!page||page==='suggestions'||(page==='vpn'&&!returning))return;\n if(returning&&['subscriptions','codes','redeem'].includes(page))return;\n if(page==='resellers'&&selectedResellerId)return;\n if(document.activeElement?.matches('input,textarea,select,[contenteditable=true]'))return;\n void loadPanelSection(page,true);\n}\ndocument.addEventListener('visibilitychange',()=>syncVisiblePanel(true));\nsetInterval(()=>syncVisiblePanel(),30000);"
+    "new": "function syncVisiblePanel(returning=false){\n if(!TOKEN||document.hidden||$('app').classList.contains('hidden')||dashboardRefreshing||pricingBusy||vpnBusy)return;\n const page=document.querySelector('.page.active')?.dataset.page;\n if(page==='update'&&(updatePending||updateSaving||apkUploading||$('noticeSend').disabled))return;\n if(!page||page==='suggestions'||(page==='vpn'&&!returning))return;\n if(returning&&['subscriptions','codes','redeem'].includes(page))return;\n if(page==='resellers'&&selectedResellerId)return;\n if(document.activeElement?.matches('input,textarea,select,[contenteditable=true]'))return;\n void loadPanelSection(page,true);\n}\ndocument.addEventListener('visibilitychange',()=>syncVisiblePanel(true));\nsetInterval(()=>syncVisiblePanel(),30000);"
   },
   {
     "file": "admin_panel.py",
@@ -844,9 +849,10 @@
   {
     "file": "main.py",
     "old": [
-      "def reseller_remaining_quota(account: dict = Depends(require_reseller)):\n    return reseller_quota(int(account[\"id\"]))"
+      "def reseller_remaining_quota(account: dict = Depends(require_reseller)):\n    return reseller_quota(int(account[\"id\"]))",
+      "def reseller_remaining_quota(response: Response, account: dict = Depends(require_reseller)):\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    return reseller_quota(int(account[\"id\"]))"
     ],
-    "new": "def reseller_remaining_quota(response: Response, account: dict = Depends(require_reseller)):\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    return reseller_quota(int(account[\"id\"]))"
+    "new": "async def reseller_remaining_quota(response: Response, account: dict = Depends(panel_reseller)):\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    return await panel_read(reseller_quota, int(account[\"id\"]))"
   },
   {
     "file": "reseller_panel.py",
@@ -874,17 +880,19 @@
     "file": "main.py",
     "old": [
       "def admin_panel():\n    return HTMLResponse(\n        ADMIN_PANEL_HTML,\n        headers={\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; \"\n                ",
-      "def admin_panel(request: Request = None):\n    content, encoding = _panel_page(ADMIN_PANEL_HTML, request)\n    return HTMLResponse(\n        content,\n        headers={\n            **encoding,\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; \"\n                "
+      "def admin_panel(request: Request = None):\n    content, encoding = _panel_page(ADMIN_PANEL_HTML, request)\n    return HTMLResponse(\n        content,\n        headers={\n            **encoding,\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; \"\n                ",
+      "def admin_panel(request: Request = None):\n    content, encoding = _panel_page(ADMIN_PANEL_HTML, request)\n    return HTMLResponse(\n        content,\n        headers={\n            **encoding,\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; \"\n                "
     ],
-    "new": "def admin_panel(request: Request = None):\n    content, encoding = _panel_page(ADMIN_PANEL_HTML, request)\n    return HTMLResponse(\n        content,\n        headers={\n            **encoding,\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; \"\n                "
+    "new": "async def serve_admin_panel(request: Request):\n    return admin_panel(request)\n\n\ndef admin_panel(request: Request = None):\n    content, encoding = _panel_page(ADMIN_PANEL_HTML, request)\n    return HTMLResponse(\n        content,\n        headers={\n            **encoding,\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; \"\n                "
   },
   {
     "file": "main.py",
     "old": [
       "def reseller_panel():\n    return HTMLResponse(\n        RESELLER_PANEL_HTML,\n        headers={\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; \"\n                ",
-      "def reseller_panel(request: Request = None):\n    content, encoding = _panel_page(RESELLER_PANEL_HTML, request)\n    return HTMLResponse(\n        content,\n        headers={\n            **encoding,\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; \"\n                "
+      "def reseller_panel(request: Request = None):\n    content, encoding = _panel_page(RESELLER_PANEL_HTML, request)\n    return HTMLResponse(\n        content,\n        headers={\n            **encoding,\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; \"\n                ",
+      "def reseller_panel(request: Request = None):\n    content, encoding = _panel_page(RESELLER_PANEL_HTML, request)\n    return HTMLResponse(\n        content,\n        headers={\n            **encoding,\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; \"\n                "
     ],
-    "new": "def reseller_panel(request: Request = None):\n    content, encoding = _panel_page(RESELLER_PANEL_HTML, request)\n    return HTMLResponse(\n        content,\n        headers={\n            **encoding,\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; \"\n                "
+    "new": "async def serve_reseller_panel(request: Request):\n    return reseller_panel(request)\n\n\ndef reseller_panel(request: Request = None):\n    content, encoding = _panel_page(RESELLER_PANEL_HTML, request)\n    return HTMLResponse(\n        content,\n        headers={\n            **encoding,\n            \"Cache-Control\": \"no-store, max-age=0\",\n            \"Pragma\": \"no-cache\",\n            \"X-Content-Type-Options\": \"nosniff\",\n            \"Referrer-Policy\": \"no-referrer\",\n            \"Content-Security-Policy\": (\n                \"default-src 'self'; \"\n                \"style-src 'unsafe-inline'; \"\n                \"script-src 'unsafe-inline'; worker-src 'self'; manifest-src 'self'; \"\n                "
   },
   {
     "file": "main.py",
@@ -898,16 +906,18 @@
   {
     "file": "main.py",
     "old": [
-      "def admin_app_update_get():\n    return get_app_update_admin()"
+      "def admin_app_update_get():\n    return get_app_update_admin()\n\n\n@app.post(\n    \"/v1/admin/app-update/orange-ip-indicator\",",
+      "def admin_app_update_get():\n    return get_app_update_admin()\n\n\n@app.get(\"/v1/admin/app-update/overview\", dependencies=[Depends(require_admin)])\ndef admin_update_overview(response: Response):\n    # Serve metadata only. Avoid taking the writer lock to read the sharing URL.\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    cx = connect()\n    try:\n        row = cx.execute(\"SELECT value FROM admin_state WHERE key='app_share_url'\").fetchone()\n    finally:\n        cx.close()\n    return {\n        \"update\": AppUpdateAdminResponse.model_validate(get_app_update_admin()),\n        \"share_url\": row[\"value\"] if row else None,\n        \"messages\": read_announcements(response, include_home=True)[\"messages\"],\n    }\n\n\n@app.post(\n    \"/v1/admin/app-update/orange-ip-indicator\","
     ],
-    "new": "def admin_app_update_get():\n    return get_app_update_admin()\n\n\n@app.get(\"/v1/admin/app-update/overview\", dependencies=[Depends(require_admin)])\ndef admin_update_overview(response: Response):\n    # Serve metadata only. Avoid taking the writer lock to read the sharing URL.\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    cx = connect()\n    try:\n        row = cx.execute(\"SELECT value FROM admin_state WHERE key='app_share_url'\").fetchone()\n    finally:\n        cx.close()\n    return {\n        \"update\": AppUpdateAdminResponse.model_validate(get_app_update_admin()),\n        \"share_url\": row[\"value\"] if row else None,\n        \"messages\": read_announcements(response, include_home=True)[\"messages\"],\n    }"
+    "new": "def admin_app_update_get():\n    return get_app_update_admin()\n\n\n@app.get(\"/v1/admin/app-update/overview\", dependencies=[Depends(panel_admin)])\nasync def admin_update_overview(response: Response):\n    return await panel_read(_admin_update_overview, response)\n\n\ndef _admin_update_overview(response):\n    # Serve metadata only. Avoid taking the writer lock to read the sharing URL.\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    cx = connect()\n    try:\n        row = cx.execute(\"SELECT value FROM admin_state WHERE key='app_share_url'\").fetchone()\n    finally:\n        cx.close()\n    return {\n        \"update\": AppUpdateAdminResponse.model_validate(get_app_update_admin()),\n        \"share_url\": row[\"value\"] if row else None,\n        \"messages\": read_announcements(response, include_home=True)[\"messages\"],\n    }\n\n\n@app.post(\n    \"/v1/admin/app-update/orange-ip-indicator\","
   },
   {
     "file": "reseller_panel.py",
     "old": [
-      "showLoggedIn(true);await refreshAll()}catch(e)"
+      "showLoggedIn(true);await refreshAll()}catch(e)",
+      "showLoggedIn(true);await refreshAll(d.account)}catch(e)"
     ],
-    "new": "showLoggedIn(true);await refreshAll(d.account)}catch(e)"
+    "new": "showLoggedIn(true);void refreshAll(d.account)}catch(e)"
   },
   {
     "file": "reseller_panel.py",
@@ -1033,17 +1043,19 @@
     "file": "admin_panel.py",
     "old": [
       "const r=await fetch(path,{...opt,headers,cache:'no-store'});let data={};try{data=await r.json()}catch{}",
-      "const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);\n const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);\n let r,data={};\n try{\n  r=await fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});\n  if(r.status!==204)try{data=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}\n }catch(err){\n  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');\n  throw err;\n }finally{clearTimeout(timer)}\n "
+      "const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);\n const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);\n let r,data={};\n try{\n  r=await fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});\n  if(r.status!==204)try{data=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}\n }catch(err){\n  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');\n  throw err;\n }finally{clearTimeout(timer)}\n ",
+      "const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);\n const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);\n let r,data={};\n try{\n  const read=()=>fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});\n  const session=TOKEN;\n  const safe=(opt.method||'GET')==='GET'&&!opt.body;\n  try{r=await read()}catch(err){if(!safe||controller.signal.aborted||!(err instanceof TypeError))throw err}\n  if(safe&&(!r||([502,503,504].includes(r.status)&&!r.headers?.get('Retry-After')))){\n   if(r?.body)await r.body.cancel().catch(()=>{});\n   await new Promise(resolve=>setTimeout(resolve,250));\n   if(controller.signal.aborted||session!==TOKEN)throw Error();\n   r=await read();\n  }\n  if(r.status!==204)try{data=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}\n }catch(err){\n  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');\n  throw err;\n }finally{clearTimeout(timer)}\n "
     ],
-    "new": "const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);\n const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);\n let r,data={};\n try{\n  const read=()=>fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});\n  const session=TOKEN;\n  const safe=(opt.method||'GET')==='GET'&&!opt.body;\n  try{r=await read()}catch(err){if(!safe||controller.signal.aborted||!(err instanceof TypeError))throw err}\n  if(safe&&(!r||([502,503,504].includes(r.status)&&!r.headers?.get('Retry-After')))){\n   if(r?.body)await r.body.cancel().catch(()=>{});\n   await new Promise(resolve=>setTimeout(resolve,250));\n   if(controller.signal.aborted||session!==TOKEN)throw Error();\n   r=await read();\n  }\n  if(r.status!==204)try{data=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}\n }catch(err){\n  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');\n  throw err;\n }finally{clearTimeout(timer)}\n "
+    "new": "const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);\n const safe=(opt.method||'GET')==='GET'&&!opt.body;\n const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);\n let r,data={};\n try{\n  const read=()=>fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});\n  const session=TOKEN;\n  try{r=await read()}catch(err){if(!safe||controller.signal.aborted||!(err instanceof TypeError))throw err}\n  if(safe&&(!r||([502,503,504].includes(r.status)&&!r.headers?.get('Retry-After')))){\n   if(r?.body)await r.body.cancel().catch(()=>{});\n   await new Promise(resolve=>setTimeout(resolve,250));\n   if(controller.signal.aborted||session!==TOKEN)throw Error();\n   r=await read();\n  }\n  if(r.status!==204)try{data=await r.json()}catch(err){if(controller.signal.aborted)throw err;if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}\n }catch(err){\n  if(controller.signal.aborted){\n   if(path==='/v1/admin/session')throw Error('Le serveur tarde à répondre. Réessayez la connexion.');\n   if(safe)throw Error('Chargement interrompu. Réessayez avec Actualiser.');\n   throw Error('Résultat non confirmé. Vérifiez la rubrique avant de recommencer.');\n  }\n  throw err;\n }finally{clearTimeout(timer)}\n "
   },
   {
     "file": "reseller_panel.py",
     "old": [
       "const r=await fetch(path,{...opt,headers,cache:'no-store'});let d={};try{d=await r.json()}catch{}",
-      "const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);\n const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);\n let r,d={};\n try{\n  r=await fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});\n  if(r.status!==204)try{d=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}\n }catch(err){\n  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');\n  throw err;\n }finally{clearTimeout(timer)}\n "
+      "const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);\n const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);\n let r,d={};\n try{\n  r=await fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});\n  if(r.status!==204)try{d=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}\n }catch(err){\n  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');\n  throw err;\n }finally{clearTimeout(timer)}\n ",
+      "const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);\n const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);\n let r,d={};\n try{\n  const read=()=>fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});\n  const session=TOKEN;\n  const safe=(opt.method||'GET')==='GET'&&!opt.body;\n  try{r=await read()}catch(err){if(!safe||controller.signal.aborted||!(err instanceof TypeError))throw err}\n  if(safe&&(!r||([502,503,504].includes(r.status)&&!r.headers?.get('Retry-After')))){\n   if(r?.body)await r.body.cancel().catch(()=>{});\n   await new Promise(resolve=>setTimeout(resolve,250));\n   if(controller.signal.aborted||session!==TOKEN)throw Error();\n   r=await read();\n  }\n  if(r.status!==204)try{d=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}\n }catch(err){\n  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');\n  throw err;\n }finally{clearTimeout(timer)}\n "
     ],
-    "new": "const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);\n const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);\n let r,d={};\n try{\n  const read=()=>fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});\n  const session=TOKEN;\n  const safe=(opt.method||'GET')==='GET'&&!opt.body;\n  try{r=await read()}catch(err){if(!safe||controller.signal.aborted||!(err instanceof TypeError))throw err}\n  if(safe&&(!r||([502,503,504].includes(r.status)&&!r.headers?.get('Retry-After')))){\n   if(r?.body)await r.body.cancel().catch(()=>{});\n   await new Promise(resolve=>setTimeout(resolve,250));\n   if(controller.signal.aborted||session!==TOKEN)throw Error();\n   r=await read();\n  }\n  if(r.status!==204)try{d=await r.json()}catch(err){if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}\n }catch(err){\n  if(controller.signal.aborted)throw Error('Délai dépassé. Actualisez cette rubrique pour vérifier le résultat.');\n  throw err;\n }finally{clearTimeout(timer)}\n "
+    "new": "const timeout=opt.timeoutMs??((opt.method||'GET')==='GET'?15000:60000);\n const safe=(opt.method||'GET')==='GET'&&!opt.body;\n const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);\n let r,d={};\n try{\n  const read=()=>fetch(path,{...opt,headers,cache:'no-store',signal:controller.signal});\n  const session=TOKEN;\n  try{r=await read()}catch(err){if(!safe||controller.signal.aborted||!(err instanceof TypeError))throw err}\n  if(safe&&(!r||([502,503,504].includes(r.status)&&!r.headers?.get('Retry-After')))){\n   if(r?.body)await r.body.cancel().catch(()=>{});\n   await new Promise(resolve=>setTimeout(resolve,250));\n   if(controller.signal.aborted||session!==TOKEN)throw Error();\n   r=await read();\n  }\n  if(r.status!==204)try{d=await r.json()}catch(err){if(controller.signal.aborted)throw err;if(r.ok)throw Error('Réponse incomplète. Actualisez cette rubrique.')}\n }catch(err){\n  if(controller.signal.aborted){\n   if(path==='/v1/reseller/login')throw Error('Le serveur tarde à répondre. Réessayez la connexion.');\n   if(safe)throw Error('Chargement interrompu. Réessayez avec Actualiser.');\n   throw Error('Résultat non confirmé. Vérifiez la rubrique avant de recommencer.');\n  }\n  throw err;\n }finally{clearTimeout(timer)}\n "
   },
   {
     "file": "main.py",
@@ -1056,9 +1068,10 @@
     "file": "main.py",
     "old": [
       "    return public_reseller_account(account)\n\n\n@app.get(\"/v1/reseller/stats\")",
-      "    return public_reseller_account(account)\n\n\n@app.get(\"/v1/reseller/overview\")\ndef reseller_overview(account: dict = Depends(require_reseller)):\n    # Same role checks and public fields as the individual endpoints.\n    owner = int(account[\"id\"])\n    codes = list_reseller_codes(owner, 200, 0)\n    return {\n        \"account\": public_reseller_account(account),\n        \"stats\": reseller_dashboard_stats(owner),\n        \"quota\": reseller_quota(owner),\n        \"codes\": [AdminCodeListItem.model_validate(row).model_dump(mode=\"json\") for row in codes],\n    }\n\n\n@app.get(\"/v1/reseller/stats\")"
+      "    return public_reseller_account(account)\n\n\n@app.get(\"/v1/reseller/overview\")\ndef reseller_overview(account: dict = Depends(require_reseller)):\n    # Same role checks and public fields as the individual endpoints.\n    owner = int(account[\"id\"])\n    codes = list_reseller_codes(owner, 200, 0)\n    return {\n        \"account\": public_reseller_account(account),\n        \"stats\": reseller_dashboard_stats(owner),\n        \"quota\": reseller_quota(owner),\n        \"codes\": [AdminCodeListItem.model_validate(row).model_dump(mode=\"json\") for row in codes],\n    }\n\n\n@app.get(\"/v1/reseller/stats\")",
+      "    return public_reseller_account(account)\n\n\n@app.get(\"/v1/reseller/overview\")\ndef reseller_overview(account: dict = Depends(require_reseller), limit: int = 200):\n    # Same role checks and public fields as the individual endpoints.\n    owner = int(account[\"id\"])\n    codes = list_reseller_codes(owner, max(1, min(limit, 200)), 0)\n    return {\n        \"account\": public_reseller_account(account),\n        \"stats\": reseller_dashboard_stats(owner),\n        \"quota\": reseller_quota(owner),\n        \"codes\": [AdminCodeListItem.model_validate(row).model_dump(mode=\"json\") for row in codes],\n    }\n\n\n@app.get(\"/v1/reseller/stats\")"
     ],
-    "new": "    return public_reseller_account(account)\n\n\n@app.get(\"/v1/reseller/overview\")\ndef reseller_overview(account: dict = Depends(require_reseller), limit: int = 200):\n    # Same role checks and public fields as the individual endpoints.\n    owner = int(account[\"id\"])\n    codes = list_reseller_codes(owner, max(1, min(limit, 200)), 0)\n    return {\n        \"account\": public_reseller_account(account),\n        \"stats\": reseller_dashboard_stats(owner),\n        \"quota\": reseller_quota(owner),\n        \"codes\": [AdminCodeListItem.model_validate(row).model_dump(mode=\"json\") for row in codes],\n    }\n\n\n@app.get(\"/v1/reseller/stats\")"
+    "new": "    return public_reseller_account(account)\n\n\n@app.get(\"/v1/reseller/overview\")\nasync def reseller_overview(account: dict = Depends(panel_reseller), limit: int = 200):\n    return await panel_read(_reseller_overview, account, limit)\n\n\ndef _reseller_overview(account, limit):\n    # Same role checks and public fields as the individual endpoints.\n    owner = int(account[\"id\"])\n    codes = list_reseller_codes(owner, max(1, min(limit, 200)), 0)\n    return {\n        \"account\": public_reseller_account(account),\n        \"stats\": reseller_dashboard_stats(owner),\n        \"quota\": reseller_quota(owner),\n        \"codes\": [AdminCodeListItem.model_validate(row).model_dump(mode=\"json\") for row in codes],\n    }\n\n\n@app.get(\"/v1/reseller/stats\")"
   },
   {
     "file": "reseller_panel.py",
@@ -1193,5 +1206,264 @@
       "let apkUploading=false;\nasync function uploadApk(){\n if(apkUploading||updateSaving)return;const f=$('apkFile').files[0];if(!f){alert('Choisis un APK.');return}\n if(f.size>300*1024*1024){alert('300 Mo maximum.');return}\n apkUploading=true;$('apkUploadButton').disabled=true;\n try{\n  const start=await api('/v1/admin/app-update/uploads',{method:'POST',body:JSON.stringify({size:f.size})});\n  const path='/v1/admin/app-update/uploads/'+start.upload_id;let offset=0;\n  while(offset<f.size){const end=Math.min(offset+start.chunk_bytes,f.size);let done=false;\n   for(let attempt=0;attempt<3&&!done;attempt++){\n    try{const response=await fetch(path+'?offset='+offset,{method:'PUT',headers:{'X-Admin-Token':TOKEN,'Content-Type':'application/octet-stream'},body:f.slice(offset,end)});const result=await response.json();if(!response.ok)throw new Error(result.detail||('HTTP '+response.status));offset=result.offset;done=true}\n    catch(e){const state=await api(path);if(state.offset===end){offset=end;done=true}else if(state.offset!==offset||attempt===2)throw e}\n   }\n   $('updateStatus').textContent='Téléversement : '+Math.round(offset*100/f.size)+' %';\n  }\n  $('updateStatus').textContent='Vérification de l’APK…';const result=await api(path+'/finish',{method:'POST'});\n  updateEdited=true;$('updUrl').value=result.apk_url;$('updCode').value=result.version_code;$('updName').value=result.version_name;$('updInternal').checked=true;$('updateStatus').textContent='APK vérifié : '+result.version_name+' (code '+result.version_code+'). Enregistrez la mise à jour pour publier.';\n }catch(e){$('updateStatus').textContent=e.message}finally{apkUploading=false;$('apkUploadButton').disabled=false}\n}\n"
     ],
     "new": "let apkUploading=false;\nasync function transferApk(f,digest,status){\n const base='/v1/admin/app-update/uploads',key='apk-transfer-'+digest;\n let start=null,offset=0;\n if(digest){\n  let last;\n  try{last=JSON.parse(sessionStorage.getItem(key))}catch{}\n  if(last&&/^[a-f0-9]{32}$/.test(last.upload_id)&&Number.isInteger(last.chunk_bytes)&&last.chunk_bytes>0){\n   const state=await api(base+'/'+last.upload_id).catch(()=>null);\n   if(state&&state.size===f.size&&Number.isInteger(state.offset)&&state.offset>=0&&state.offset<=f.size){\n    start=last;offset=state.offset;\n   }\n  }\n }\n if(!start){\n  start=await api(base,{method:'POST',body:JSON.stringify({size:f.size})});\n  if(digest)try{sessionStorage.setItem(key,JSON.stringify(start))}catch{}\n }\n const path=base+'/'+start.upload_id;\n while(offset<f.size){\n  let end=Math.min(offset+start.chunk_bytes,f.size);\n  for(let attempt=0;attempt<3;attempt++){\n   status((attempt?'Reprise':'Téléversement')+' · '+Math.floor(offset*100/f.size)+' %');\n   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),90000);\n   try{\n    const response=await fetch(path+'?offset='+offset,{method:'PUT',headers:{'X-Admin-Token':TOKEN,'Content-Type':'application/octet-stream'},body:f.slice(offset,end),signal:controller.signal});\n    if(response.status===413&&end-offset>524288&&attempt<2){\n     start.chunk_bytes=524288;\n     end=offset+start.chunk_bytes;\n     continue;\n    }\n    const data=await response.json();\n    if(!response.ok||data.offset!==end)throw Error(data.detail||'Bloc non confirmé.');\n    break;\n   }catch(err){\n    const state=await api(path);\n    if(state.offset===end)break;\n    if(state.offset!==offset||attempt===2)throw err;\n   }finally{clearTimeout(timer)}\n  }\n  offset=end;\n }\n status('Vérification de l’APK…');\n const result=await api(path+'/finish',{method:'POST'});\n if(digest)try{sessionStorage.removeItem(key)}catch{}\n return result;\n}\nasync function uploadApk(){\n if(apkUploading||updateSaving)return;const f=$('apkFile').files[0];\n const input=$('apkFile'),button=$('apkUploadButton');\n if(!f){alert('Choisis un APK.');return}\n if(f.size>300*1024*1024){alert('300 Mo maximum.');return}\n apkUploading=true;button.disabled=input.disabled=true;\n const label=button.textContent;\n const status=text=>{button.textContent=text;$('updateStatus').textContent=text};\n try{\n  let digest='',result;\n  status('Identification de l’APK…');\n  if(f.size<=96*1024*1024&&globalThis.crypto?.subtle&&f.arrayBuffer){\n   try{\n    const hash=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());\n    digest=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');\n   }catch{}\n  }\n  if(digest){\n   const found=await api('/v1/admin/app-update/reuse',{method:'POST',body:JSON.stringify({size:f.size,sha256:digest})});\n   if(found.reuse!==false)result=found;\n  }\n  const reused=!!result;\n  if(!result)result=await transferApk(f,digest,status);\n  if(!result.success||!result.apk_url||result.size_bytes!==f.size||(digest&&result.sha256!==digest))throw Error('APK non conforme. Import interrompu.');\n  updateEdited=true;$('updUrl').value=result.apk_url;$('updCode').value=result.version_code;$('updName').value=result.version_name;$('updInternal').checked=true;\n  $('updateStatus').textContent=(reused?'APK vérifié, déjà sur le serveur. Aucun envoi nécessaire. ':'APK téléversé et vérifié. ')+result.version_name+' (code '+result.version_code+'). Enregistrez la mise à jour pour publier.';\n }catch(e){\n  $('updateStatus').textContent=e instanceof TypeError||e.name==='AbortError'\n   ?'Connexion interrompue. Relancez le téléversement avec le même fichier.'\n   :e.message;\n }finally{apkUploading=false;input.disabled=button.disabled=false;button.textContent=label}\n}\n"
+  },
+  {
+    "file": "request_protection.py",
+    "old": [
+      "from .db import transaction"
+    ],
+    "new": "from .db import transaction\nfrom fastapi import Header\nfrom anyio import CapacityLimiter, to_thread\nfrom anyio.lowlevel import RunVar\nfrom functools import partial\nfrom .security import require_admin"
+  },
+  {
+    "file": "request_protection.py",
+    "old": [
+      "async def protect_request(request: Request):"
+    ],
+    "new": "# Bound panel work independently from file transfers and device traffic.\n# RunVar keeps each event loop's waiters separate, including in tests.\n_panel_readers = RunVar(\"panel_readers\")\n_panel_logins = RunVar(\"panel_logins\")\n\n\nasync def _limited(slot, capacity, fn, *args, **kwargs):\n    limiter = slot.get(None)\n    if limiter is None:\n        limiter = CapacityLimiter(capacity)\n        slot.set(limiter)\n    return await to_thread.run_sync(partial(fn, *args, **kwargs), limiter=limiter)\n\n\nasync def panel_read(fn, *args, **kwargs):\n    return await _limited(_panel_readers, 4, fn, *args, **kwargs)\n\n\nasync def panel_login(fn, *args):\n    return await _limited(_panel_logins, 2, fn, *args)\n\n\nasync def panel_admin(x_admin_token: str | None = Header(default=None)):\n    require_admin(x_admin_token)\n\n\nasync def protect_request(request: Request):"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "from .request_protection import protect_request"
+    ],
+    "new": "from .request_protection import panel_admin, panel_login, panel_read, protect_request"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "@app.get(\"/v1/admin/stats\", dependencies=[Depends(require_admin)])\ndef admin_stats():\n    return admin_stats_extended()"
+    ],
+    "new": "@app.get(\"/v1/admin/session\", dependencies=[Depends(panel_admin)])\nasync def admin_session():\n    return {\"authenticated\": True}\n\n\n@app.get(\"/v1/admin/stats\", dependencies=[Depends(panel_admin)])\nasync def admin_stats():\n    return await panel_read(admin_stats_extended)"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "@app.get(\n    \"/v1/admin/redeem-codes\",\n    response_model=list[AdminRedeemCodeListItem],\n    dependencies=[Depends(require_admin)],\n)\ndef admin_redeem_codes_list(limit: int = 100, offset: int = 0):\n    return list_redeem_codes(limit, offset=offset)"
+    ],
+    "new": "@app.get(\n    \"/v1/admin/redeem-codes\",\n    response_model=list[AdminRedeemCodeListItem],\n    dependencies=[Depends(panel_admin)],\n)\nasync def admin_redeem_codes_list(limit: int = 100, offset: int = 0):\n    return await panel_read(list_redeem_codes, limit, offset=offset)"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "@app.get(\n    \"/v1/admin/codes\",\n    response_model=list[AdminCodeListItem],\n    dependencies=[Depends(require_admin)],\n)\ndef admin_codes_list(limit: int = 100, offset: int = 0):\n    return list_activation_codes(limit, offset=offset, own_only=True)"
+    ],
+    "new": "@app.get(\n    \"/v1/admin/codes\",\n    response_model=list[AdminCodeListItem],\n    dependencies=[Depends(panel_admin)],\n)\nasync def admin_codes_list(limit: int = 100, offset: int = 0):\n    return await panel_read(list_activation_codes, limit, offset=offset, own_only=True)"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "@app.get(\n    \"/v1/admin/resellers\",\n    dependencies=[Depends(require_admin)],\n)\ndef admin_resellers_list():\n    return list_resellers()"
+    ],
+    "new": "@app.get(\n    \"/v1/admin/resellers\",\n    dependencies=[Depends(panel_admin)],\n)\nasync def admin_resellers_list():\n    return await panel_read(list_resellers)"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "@app.get(\"/v1/admin/resellers/{reseller_id}/codes\", dependencies=[Depends(require_admin)], response_model=list[AdminCodeListItem])\ndef admin_reseller_codes(reseller_id: int, limit: int = 100, offset: int = 0):\n    return list_reseller_codes(reseller_id, limit, offset)"
+    ],
+    "new": "@app.get(\"/v1/admin/resellers/{reseller_id}/codes\", dependencies=[Depends(panel_admin)], response_model=list[AdminCodeListItem])\nasync def admin_reseller_codes(reseller_id: int, limit: int = 100, offset: int = 0):\n    return await panel_read(list_reseller_codes, reseller_id, limit, offset)"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "def reseller_login(body: ResellerLoginRequest, request: Request):\n    try:\n        return login_reseller(body.username, body.password, request.client.host if request.client else None)\n    except ValueError as exc:\n        raise HTTPException(status_code=401, detail=str(exc)) from exc"
+    ],
+    "new": "async def reseller_login(body: ResellerLoginRequest, request: Request):\n    try:\n        return await panel_login(login_reseller, body.username, body.password, request.client.host if request.client else None)\n    except ValueError as exc:\n        raise HTTPException(status_code=401, detail=str(exc)) from exc\n\n\nasync def panel_reseller(authorization: str | None = Header(default=None)):\n    return await panel_read(require_reseller, authorization)"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "def reseller_codes_list(\n    limit: int = 200,\n    offset: int = 0,\n    account: dict = Depends(require_reseller),\n):\n    return list_reseller_codes(int(account[\"id\"]), limit, offset)"
+    ],
+    "new": "async def reseller_codes_list(\n    limit: int = 200,\n    offset: int = 0,\n    account: dict = Depends(panel_reseller),\n):\n    return await panel_read(list_reseller_codes, int(account[\"id\"]), limit, offset)"
+  },
+  {
+    "file": "suggestions.py",
+    "old": [
+      "from .db import transaction"
+    ],
+    "new": "from contextlib import contextmanager\nfrom .db import connect, transaction\nfrom .request_protection import panel_admin, panel_read"
+  },
+  {
+    "file": "suggestions.py",
+    "old": [
+      "@router.get('/v1/admin/suggestions', dependencies=[Depends(require_admin)])\ndef list_suggestions(response: Response, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):\n    response.headers['Cache-Control'] = 'no-store'\n    with transaction() as cx:\n        rows = cx.execute('SELECT id,device_id,message,created_at,read_at,sender_name FROM suggestions ORDER BY id DESC LIMIT ? OFFSET ?',\n                          (limit, offset)).fetchall()\n        return {'enabled': enabled_in(cx), 'total': cx.execute('SELECT COUNT(*) FROM suggestions').fetchone()[0],\n                'items': [dict(row, created_at=stamp(row['created_at']), **moderation_state(cx, row['device_id'])) for row in rows]}"
+    ],
+    "new": "@contextmanager\ndef _panel_reader():\n    cx = connect()\n    try:\n        cx.execute(\"PRAGMA query_only=ON\")\n        cx.execute(\"BEGIN\")\n        yield cx\n    finally:\n        cx.close()\n\n\n@router.get('/v1/admin/suggestions', dependencies=[Depends(panel_admin)])\nasync def list_suggestions(response: Response, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):\n    response.headers['Cache-Control'] = 'no-store'\n    return await panel_read(_suggestion_page, limit, offset)\n\n\ndef _suggestion_page(limit, offset):\n    with _panel_reader() as cx:\n        rows = cx.execute(\"\"\"SELECT s.id,s.device_id,s.message,s.created_at,s.read_at,s.sender_name,\n                                   m.app_blocked,m.suggestions_blocked\n                            FROM suggestions s LEFT JOIN device_moderation m ON m.device_id=s.device_id\n                            ORDER BY s.id DESC LIMIT ? OFFSET ?\"\"\", (limit, offset)).fetchall()\n        return {'enabled': enabled_in(cx), 'total': cx.execute('SELECT COUNT(*) FROM suggestions').fetchone()[0],\n                'unread': unread_count(cx),\n                'items': [dict(row, created_at=stamp(row['created_at']), app_blocked=bool(row['app_blocked']),\n                               suggestions_blocked=bool(row['suggestions_blocked'])) for row in rows]}"
+  },
+  {
+    "file": "suggestions.py",
+    "old": [
+      "@router.get('/v1/admin/suggestions/unread', dependencies=[Depends(require_admin)])\ndef unread(response: Response):\n    response.headers['Cache-Control'] = 'no-store'\n    with transaction() as cx:\n        return {'unread': unread_count(cx)}"
+    ],
+    "new": "@router.get('/v1/admin/suggestions/unread', dependencies=[Depends(panel_admin)])\nasync def unread(response: Response):\n    response.headers['Cache-Control'] = 'no-store'\n    return await panel_read(_unread)\n\n\ndef _unread():\n    with _panel_reader() as cx:\n        return {'unread': unread_count(cx)}"
+  },
+  {
+    "file": "suggestions.py",
+    "old": [
+      "@router.get('/v1/admin/moderation', dependencies=[Depends(require_admin)])\ndef moderation_list(response: Response, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):\n    response.headers['Cache-Control'] = 'no-store'\n    with transaction() as cx:\n        rows = cx.execute('SELECT m.*, (SELECT s.sender_name FROM suggestions s WHERE s.device_id=m.device_id ORDER BY s.id DESC LIMIT 1) AS sender_name FROM device_moderation m WHERE app_blocked=1 OR suggestions_blocked=1 ORDER BY updated_at DESC,device_id LIMIT ? OFFSET ?', (limit, offset)).fetchall()\n        return {'items': [dict(row) for row in rows]}"
+    ],
+    "new": "@router.get('/v1/admin/moderation', dependencies=[Depends(panel_admin)])\nasync def moderation_list(response: Response, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):\n    response.headers['Cache-Control'] = 'no-store'\n    return await panel_read(_moderation_list, offset, limit)\n\n\ndef _moderation_list(offset, limit):\n    with _panel_reader() as cx:\n        rows = cx.execute('SELECT m.*, (SELECT s.sender_name FROM suggestions s WHERE s.device_id=m.device_id ORDER BY s.id DESC LIMIT 1) AS sender_name FROM device_moderation m WHERE app_blocked=1 OR suggestions_blocked=1 ORDER BY updated_at DESC,device_id LIMIT ? OFFSET ?', (limit, offset)).fetchall()\n        return {'items': [dict(row) for row in rows]}"
+  },
+  {
+    "file": "reseller_quotas.py",
+    "old": [
+      "def current_period(cx, account, now: int):"
+    ],
+    "new": "class QuotaUpdateRequired(Exception):\n    \"\"\"Retry against fresh state in a write transaction.\"\"\"\n\n\ndef current_period(cx, account, now: int, *, read_only=False):"
+  },
+  {
+    "file": "reseller_quotas.py",
+    "old": [
+      "    if not row:\n        cx.execute(\"INSERT INTO reseller_quota_periods"
+    ],
+    "new": "    if read_only and (not row or row['ends_at'] != account['expires_at']):\n        raise QuotaUpdateRequired\n    if not row:\n        cx.execute(\"INSERT INTO reseller_quota_periods"
+  },
+  {
+    "file": "reseller_quotas.py",
+    "old": [
+      "used = settle_pre_reset_expirations(cx, account['id'], baseline_id, now, used)\n    if used != period['used']:"
+    ],
+    "new": "if read_only:\n        # Manual adjustments have their own expiry bookkeeping. Always let\n        # the original transaction handle those, as well as changed usage.\n        if used != period['used'] or cx.execute(\n            \"SELECT 1 FROM admin_state WHERE key IN (?,?) LIMIT 1\",\n            (f\"quota_reset_expirations_{account['id']}\", f\"quota_manual_cap_{account['id']}\"),\n        ).fetchone():\n            raise QuotaUpdateRequired\n        period['remaining'] = max(0, period['code_limit'] - used)\n        return period\n    used = settle_pre_reset_expirations(cx, account['id'], baseline_id, now, used)\n    if used != period['used']:"
+  },
+  {
+    "file": "reseller_quotas.py",
+    "old": [
+      "def summary(cx, account, now: int) -> dict:\n    period = current_period(cx, account, now)"
+    ],
+    "new": "def summary(cx, account, now: int, *, read_only=False) -> dict:\n    period = current_period(cx, account, now, read_only=read_only)"
+  },
+  {
+    "file": "resellers.py",
+    "old": [
+      "def reseller_quota(reseller_id: int) -> dict:\n    with transaction() as cx:"
+    ],
+    "new": "def reseller_quota(reseller_id: int) -> dict:\n    cx = connect()\n    try:\n        cx.execute(\"PRAGMA query_only=ON\")\n        cx.execute(\"BEGIN\")\n        account = cx.execute(\"SELECT * FROM reseller_accounts WHERE id=?\", (reseller_id,)).fetchone()\n        if not account:\n            raise ValueError(\"Sous-panel introuvable.\")\n        return reseller_quotas.summary(cx, account, now_ts(), read_only=True)\n    except reseller_quotas.QuotaUpdateRequired:\n        pass\n    finally:\n        cx.close()\n    with transaction() as cx:"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "async function api(path,opt={}){const headers="
+    ],
+    "new": "// Share only pending reads from this session. Never cache a completed\n// response or reuse an in-flight read across a mutation.\nconst panelReads=new Map();\nasync function api(path,opt={}){\n if((opt.method||'GET')!=='GET'||opt.body){\n  panelReads.clear();\n  try{return await sendPanelRequest(path,opt)}finally{panelReads.clear()}\n }\n if(Object.keys(opt).length)return sendPanelRequest(path,opt);\n const previous=panelReads.get(path);\n if(previous&&previous.session===TOKEN)return previous.task;\n const entry={session:TOKEN,task:sendPanelRequest(path,opt)};\n panelReads.set(path,entry);\n try{return await entry.task}finally{if(panelReads.get(path)===entry)panelReads.delete(path)}\n}\nasync function sendPanelRequest(path,opt){const headers="
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "async function api(path,opt={}){const headers="
+    ],
+    "new": "// Share only pending reads from this session. Never cache a completed\n// response or reuse an in-flight read across a mutation.\nconst panelReads=new Map();\nasync function api(path,opt={}){\n if((opt.method||'GET')!=='GET'||opt.body){\n  panelReads.clear();\n  try{return await sendPanelRequest(path,opt)}finally{panelReads.clear()}\n }\n if(Object.keys(opt).length)return sendPanelRequest(path,opt);\n const previous=panelReads.get(path);\n if(previous&&previous.session===TOKEN)return previous.task;\n const entry={session:TOKEN,task:sendPanelRequest(path,opt)};\n panelReads.set(path,entry);\n try{return await entry.task}finally{if(panelReads.get(path)===entry)panelReads.delete(path)}\n}\nasync function sendPanelRequest(path,opt){const headers="
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "if(!r.ok)throw new Error(data.detail||('HTTP '+r.status));return data}"
+    ],
+    "new": "if(!r.ok){const e=new Error(data.detail||('HTTP '+r.status));e.status=r.status;throw e}return data}"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "if(TOKEN&&!document.hidden)refreshSuggestionBadge().catch(()=>{})"
+    ],
+    "new": "if(TOKEN&&!loginBusy&&!document.hidden)refreshSuggestionBadge().catch(()=>{})"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "if(d.items.length){await api('/v1/admin/suggestions/read',{method:'POST',body:JSON.stringify({ids:d.items.map(item=>item.id)})})}await refreshSuggestionBadge()}catch(e){if(request===suggestionRequest)$('suggestionState').textContent=e.message}}"
+    ],
+    "new": "\n  delete $('suggestionToggle').dataset.retry;\n  ++suggestionBadgeRequest;\n  if(Number.isInteger(d.unread))renderSuggestionBadge(d.unread);\n  const ids=d.items.filter(item=>item.read_at==null).map(item=>item.id);\n  if(ids.length)void markVisibleSuggestions(ids,request);\n }catch(e){\n  if(request!==suggestionRequest)return;\n  $('suggestionState').textContent=e.message;\n  const button=$('suggestionToggle');\n  button.dataset.retry=String(Math.max(0,offset));\n  button.textContent='RÉESSAYER';\n  button.disabled=false;\n }\n}\nasync function markVisibleSuggestions(ids,request){\n try{\n  const result=await api('/v1/admin/suggestions/read',{method:'POST',body:JSON.stringify({ids})});\n  if(request!==suggestionRequest)return;\n  ++suggestionBadgeRequest;\n  renderSuggestionBadge(result.unread);\n }catch{\n  if(request===suggestionRequest)$('suggestionState').textContent='Messages chargés. Lecture non confirmée.';\n }\n}"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "async function toggleSuggestions(){const enabled=!suggestionsEnabled;"
+    ],
+    "new": "async function toggleSuggestions(){\n const retry=$('suggestionToggle').dataset.retry;\n if(retry!==undefined)return loadSuggestions(Number(retry));\n const enabled=!suggestionsEnabled;"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "await loadSuggestions(0);await refreshSuggestionBadge();toast('Suggestions réinitialisées')"
+    ],
+    "new": "await loadSuggestions(0);toast('Suggestions réinitialisées')"
+  },
+  {
+    "file": "reseller_panel.py",
+    "old": [
+      "setInterval(refreshQuota,5000);"
+    ],
+    "new": "setInterval(()=>{\n if(!TOKEN||document.hidden||generationBusy||loadingCodes||quotaPending)return;\n const page=document.querySelector('.page.active')?.dataset.page;\n // Overview already carries an up-to-date quota. Keep closer polling on the issuance form.\n if(page!=='dashboard'&&page!=='codes')void refreshQuota();\n},5000);"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "@app.get(\"/v1/admin/resellers/{reseller_id}/details\", dependencies=[Depends(require_admin)])\ndef admin_reseller_details(reseller_id: int):\n    return reseller_details(reseller_id)"
+    ],
+    "new": "@app.get(\"/v1/admin/resellers/{reseller_id}/details\", dependencies=[Depends(panel_admin)])\nasync def admin_reseller_details(reseller_id: int):\n    return await panel_read(reseller_details, reseller_id)"
+  },
+  {
+    "file": "main.py",
+    "old": [
+      "@app.get(\"/v1/admin/resellers/{reseller_id}/credentials\", dependencies=[Depends(require_admin)])\ndef admin_reseller_credentials(reseller_id: int, response: Response):\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    try:\n        return reseller_credentials(reseller_id)\n    except ValueError as exc:\n        raise HTTPException(404, str(exc)) from exc"
+    ],
+    "new": "@app.get(\"/v1/admin/resellers/{reseller_id}/credentials\", dependencies=[Depends(panel_admin)])\nasync def admin_reseller_credentials(reseller_id: int, response: Response):\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    try:\n        return await panel_read(reseller_credentials, reseller_id)\n    except ValueError as exc:\n        raise HTTPException(404, str(exc)) from exc"
+  },
+  {
+    "file": "pricing.py",
+    "old": [
+      "from .security import require_admin"
+    ],
+    "new": "from .security import require_admin\nfrom .request_protection import panel_admin, panel_read"
+  },
+  {
+    "file": "pricing.py",
+    "old": [
+      "@router.get('/v1/admin/pricing', dependencies=[Depends(require_admin)])\ndef admin_pricing(response: Response):\n    response.headers['Cache-Control'] = 'no-store, max-age=0'\n    return get_catalog()"
+    ],
+    "new": "@router.get('/v1/admin/pricing', dependencies=[Depends(panel_admin)])\nasync def admin_pricing(response: Response):\n    response.headers['Cache-Control'] = 'no-store, max-age=0'\n    return await panel_read(get_catalog)"
+  },
+  {
+    "file": "vpn_drafts.py",
+    "old": [
+      "from .db import transaction"
+    ],
+    "new": "from contextlib import closing\nfrom .db import connect, transaction"
+  },
+  {
+    "file": "vpn_drafts.py",
+    "old": [
+      "from .security import require_admin"
+    ],
+    "new": "from .request_protection import panel_admin as require_admin, panel_read"
+  },
+  {
+    "file": "vpn_drafts.py",
+    "old": [
+      "@router.get(\"/drafts\")\ndef get_drafts(response: Response):\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    with transaction() as cx:\n        return _snapshot(cx)[2]"
+    ],
+    "new": "@router.get(\"/drafts\")\nasync def get_drafts(response: Response):\n    response.headers[\"Cache-Control\"] = \"no-store\"\n    return await panel_read(_read_drafts)\n\n\ndef _read_drafts():\n    with closing(connect()) as cx:\n        cx.execute(\"PRAGMA query_only=ON\")\n        cx.execute(\"BEGIN\")\n        return _snapshot(cx)[2]"
+  },
+  {
+    "file": "support_config.py",
+    "old": [
+      "from .db import transaction"
+    ],
+    "new": "from contextlib import closing\nfrom .db import connect, transaction\nfrom .request_protection import panel_admin, panel_read"
+  },
+  {
+    "file": "support_config.py",
+    "old": [
+      "@router.get('/v1/support/config')\ndef get_support(response: Response):\n    response.headers['Cache-Control'] = 'no-store'\n    with transaction() as cx:\n        row = cx.execute(\"SELECT value FROM admin_state WHERE key='support_whatsapp'\").fetchone()\n    return SupportConfig(whatsapp_number=row['value'] if row else '19852212404')\n"
+    ],
+    "new": "@router.get('/v1/support/config')\ndef get_support(response: Response):\n    response.headers['Cache-Control'] = 'no-store'\n    with transaction() as cx:\n        return _support_config(cx)\n\n\n@router.get('/v1/admin/support/config', dependencies=[Depends(panel_admin)])\nasync def panel_support(response: Response):\n    response.headers['Cache-Control'] = 'no-store'\n    return await panel_read(_read_panel_support)\n\n\ndef _read_panel_support():\n    with closing(connect()) as cx:\n        return _support_config(cx)\n\n\ndef _support_config(cx):\n    row = cx.execute(\"SELECT value FROM admin_state WHERE key='support_whatsapp'\").fetchone()\n    return SupportConfig(whatsapp_number=row['value'] if row else '19852212404')\n"
+  },
+  {
+    "file": "admin_panel.py",
+    "old": [
+      "const d=await api('/v1/support/config');if(!$('supportNumber')"
+    ],
+    "new": "const d=await api('/v1/admin/support/config');if(!$('supportNumber')"
   }
 ]

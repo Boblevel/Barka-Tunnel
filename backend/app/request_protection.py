@@ -7,6 +7,11 @@ from fastapi import HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from .config import settings
 from .db import transaction
+from fastapi import Header
+from anyio import CapacityLimiter, to_thread
+from anyio.lowlevel import RunVar
+from functools import partial
+from .security import require_admin
 
 
 def consume_limits(limits, now=None, *, activation_device=None):
@@ -40,6 +45,32 @@ def origin_tuple(value):
         return None
 
 
+# Bound panel work independently from file transfers and device traffic.
+# RunVar keeps each event loop's waiters separate, including in tests.
+_panel_readers = RunVar("panel_readers")
+_panel_logins = RunVar("panel_logins")
+
+
+async def _limited(slot, capacity, fn, *args, **kwargs):
+    limiter = slot.get(None)
+    if limiter is None:
+        limiter = CapacityLimiter(capacity)
+        slot.set(limiter)
+    return await to_thread.run_sync(partial(fn, *args, **kwargs), limiter=limiter)
+
+
+async def panel_read(fn, *args, **kwargs):
+    return await _limited(_panel_readers, 4, fn, *args, **kwargs)
+
+
+async def panel_login(fn, *args):
+    return await _limited(_panel_logins, 2, fn, *args)
+
+
+async def panel_admin(x_admin_token: str | None = Header(default=None)):
+    require_admin(x_admin_token)
+
+
 async def protect_request(request: Request):
     path = request.url.path
     if not path.startswith('/v1/'):
@@ -65,7 +96,8 @@ async def protect_request(request: Request):
     if request.method != 'POST' or path not in rules:
         return
     field, maximum, seconds, ip_maximum = rules[path]
-    await run_in_threadpool(consume_limits, [(path + ':ip', ip, ip_maximum, seconds)])
+    dispatch = panel_login if path == '/v1/reseller/login' else run_in_threadpool
+    await dispatch(consume_limits, [(path + ':ip', ip, ip_maximum, seconds)])
     raw = await request.body()
     if len(raw) > 16384:
         raise HTTPException(413, 'Requête trop volumineuse')
@@ -74,7 +106,7 @@ async def protect_request(request: Request):
     except ValueError:
         return
     # Keep SQLite waits off the async loop shared by all requests.
-    await run_in_threadpool(_check_body, body, path, field, maximum, seconds)
+    await dispatch(_check_body, body, path, field, maximum, seconds)
 
 
 def _check_body(body, path, field, maximum, seconds):

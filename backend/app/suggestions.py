@@ -7,7 +7,9 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, StrictBool, field_validator
 
-from .db import transaction
+from contextlib import contextmanager
+from .db import connect, transaction
+from .request_protection import panel_admin, panel_read
 from .models import DeviceRequest
 from .moderation import state as moderation_state
 from .security import require_admin
@@ -110,14 +112,33 @@ def submit(body: SuggestionRequest):
         return {'success': True, 'id': cursor.lastrowid}
 
 
-@router.get('/v1/admin/suggestions', dependencies=[Depends(require_admin)])
-def list_suggestions(response: Response, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
+@contextmanager
+def _panel_reader():
+    cx = connect()
+    try:
+        cx.execute("PRAGMA query_only=ON")
+        cx.execute("BEGIN")
+        yield cx
+    finally:
+        cx.close()
+
+
+@router.get('/v1/admin/suggestions', dependencies=[Depends(panel_admin)])
+async def list_suggestions(response: Response, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
     response.headers['Cache-Control'] = 'no-store'
-    with transaction() as cx:
-        rows = cx.execute('SELECT id,device_id,message,created_at,read_at,sender_name FROM suggestions ORDER BY id DESC LIMIT ? OFFSET ?',
-                          (limit, offset)).fetchall()
+    return await panel_read(_suggestion_page, limit, offset)
+
+
+def _suggestion_page(limit, offset):
+    with _panel_reader() as cx:
+        rows = cx.execute("""SELECT s.id,s.device_id,s.message,s.created_at,s.read_at,s.sender_name,
+                                   m.app_blocked,m.suggestions_blocked
+                            FROM suggestions s LEFT JOIN device_moderation m ON m.device_id=s.device_id
+                            ORDER BY s.id DESC LIMIT ? OFFSET ?""", (limit, offset)).fetchall()
         return {'enabled': enabled_in(cx), 'total': cx.execute('SELECT COUNT(*) FROM suggestions').fetchone()[0],
-                'items': [dict(row, created_at=stamp(row['created_at']), **moderation_state(cx, row['device_id'])) for row in rows]}
+                'unread': unread_count(cx),
+                'items': [dict(row, created_at=stamp(row['created_at']), app_blocked=bool(row['app_blocked']),
+                               suggestions_blocked=bool(row['suggestions_blocked'])) for row in rows]}
 
 
 @router.put('/v1/admin/suggestions/config', dependencies=[Depends(require_admin)])
@@ -141,10 +162,14 @@ def unread_count(cx):
     return cx.execute('SELECT COUNT(*) FROM suggestions WHERE read_at IS NULL').fetchone()[0]
 
 
-@router.get('/v1/admin/suggestions/unread', dependencies=[Depends(require_admin)])
-def unread(response: Response):
+@router.get('/v1/admin/suggestions/unread', dependencies=[Depends(panel_admin)])
+async def unread(response: Response):
     response.headers['Cache-Control'] = 'no-store'
-    with transaction() as cx:
+    return await panel_read(_unread)
+
+
+def _unread():
+    with _panel_reader() as cx:
         return {'unread': unread_count(cx)}
 
 
@@ -177,10 +202,14 @@ def moderation_status(body: DeviceRequest, response: Response):
         return moderation_state(cx, body.device_id)
 
 
-@router.get('/v1/admin/moderation', dependencies=[Depends(require_admin)])
-def moderation_list(response: Response, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
+@router.get('/v1/admin/moderation', dependencies=[Depends(panel_admin)])
+async def moderation_list(response: Response, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
     response.headers['Cache-Control'] = 'no-store'
-    with transaction() as cx:
+    return await panel_read(_moderation_list, offset, limit)
+
+
+def _moderation_list(offset, limit):
+    with _panel_reader() as cx:
         rows = cx.execute('SELECT m.*, (SELECT s.sender_name FROM suggestions s WHERE s.device_id=m.device_id ORDER BY s.id DESC LIMIT 1) AS sender_name FROM device_moderation m WHERE app_blocked=1 OR suggestions_blocked=1 ORDER BY updated_at DESC,device_id LIMIT ? OFFSET ?', (limit, offset)).fetchall()
         return {'items': [dict(row) for row in rows]}
 

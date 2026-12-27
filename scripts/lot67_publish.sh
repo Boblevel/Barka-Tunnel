@@ -7,8 +7,13 @@ port="${BARKA_VPS_PORT:-22}"
 [[ "$BARKA_VPS_HOST" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]
 [[ "$BARKA_VPS_USER" =~ ^[A-Za-z_][A-Za-z0-9_-]*$ ]]
 [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
-sha256sum -c BarkaTunnel-release.apk.sha256
-expected="$(sha256sum BarkaTunnel-release.apk | cut -d ' ' -f 1)"
+case "$#:${1:-}" in
+  0:)
+    sha256sum -c BarkaTunnel-release.apk.sha256
+    expected="$(sha256sum BarkaTunnel-release.apk | cut -d ' ' -f 1)";;
+  1:--panels-only) ;;
+  *) echo "Option de publication non reconnue." >&2; exit 2;;
+esac
 private="$(mktemp -d "$RUNNER_TEMP/barka-apk-ssh.XXXXXXXX")"
 trap 'rm -rf -- "$private"' EXIT
 printf '%s\n' "$BARKA_VPS_SSH_KEY" > "$private/key"
@@ -38,6 +43,59 @@ cleanup_upload() {
   rm -rf -- "$private"
 }
 trap cleanup_upload EXIT
+
+if [[ ${1:-} == --panels-only ]]; then
+  # Send only the panel delta from this commit, never historical migrations.
+  git show 'HEAD^:scripts/lot67_backend_patch.json' > "$private/base.json"
+  python3 - "$private" <<'PYTHON'
+import json, sys, subprocess
+from pathlib import Path
+from scripts.lot67_install_backend import merge
+work = Path(sys.argv[1])
+old = json.loads((work / 'base.json').read_text())
+new = json.loads(Path('scripts/lot67_backend_patch.json').read_text())
+allowed = {'admin_panel.py', 'reseller_panel.py', 'main.py', 'suggestions.py',
+           'resellers.py', 'reseller_quotas.py', 'request_protection.py', 'support_config.py', 'vpn_drafts.py', 'pricing.py'}
+delta = []
+if len(new) < len(old):
+    sys.exit('Historique de déploiement incomplet')
+for i, change in enumerate(new):
+    if i < len(old):
+        if change == old[i]:
+            continue
+        matches = [text for text in change['old'] if text.startswith(old[i]['new'])]
+        if change['file'] != old[i]['file'] or len(matches) != 1:
+            sys.exit('Base du correctif non reconnue')
+        change = dict(change, old=matches)
+    delta.append(change)
+if {change['file'] for change in delta} != allowed:
+    sys.exit('Périmètre du correctif différent')
+(work / 'app').mkdir()
+for name in allowed:
+    (work / 'app' / name).write_bytes(subprocess.check_output(['git', 'show', 'HEAD^:backend/app/' + name]))
+for name, source in merge(work, delta).items():
+    if source != (Path('backend/app') / name).read_text():
+        sys.exit('Correctif incomplet')
+(work / 'lot67_backend_patch.json').write_text(json.dumps(delta, ensure_ascii=False))
+PYTHON
+  cp scripts/lot67_install_backend.py "$private/"
+  (cd "$private"
+   sha256sum lot67_install_backend.py lot67_backend_patch.json > SHA256SUMS
+   tar -czf panels.tar.gz lot67_install_backend.py lot67_backend_patch.json SHA256SUMS)
+  digest="$(sha256sum "$private/panels.tar.gz" | cut -d ' ' -f1)"
+  ready=false
+  for attempt in 1 2 3; do
+    if timeout -k 5 100 ssh -T "${opts[@]}" -p "$port" "$host" "cd '$remote' && cat > upload.part && echo '$digest  upload.part' | sha256sum -c - && tar -xzf upload.part && sha256sum -c SHA256SUMS" < "$private/panels.tar.gz"; then
+      ready=true
+      break
+    fi
+    sleep "$((attempt * 3))"
+  done
+  [[ "$ready" == true ]] || { echo 'Transfert des panels non validé. Aucun déploiement.' >&2; exit 1; }
+  ssh -T "${opts[@]}" -p "$port" "$host" "python3 '$remote/lot67_install_backend.py' '$remote/lot67_backend_patch.json'"
+  echo 'Panels publiés et vérifiés.'
+  exit 0
+fi
 
 # Inventory the live APK read-only. If unavailable, send all bytes.
 helper=scripts/lot67_apk_delta.py

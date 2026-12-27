@@ -12,9 +12,10 @@ import ssl
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
-from .db import transaction
+from contextlib import closing
+from .db import connect, transaction
 from .models import AdminVpnProfileUpsert
-from .security import require_admin
+from .request_protection import panel_admin as require_admin, panel_read
 from .services import iso, now_ts
 from .vpn_profiles import EXPECTED_PROTOCOL, _decode_config, _row_to_public, validate_tls_config, validate_vless_proxy
 
@@ -278,9 +279,15 @@ def _validate(profile, *, switched=False):
 
 
 @router.get("/drafts")
-def get_drafts(response: Response):
+async def get_drafts(response: Response):
     response.headers["Cache-Control"] = "no-store"
-    with transaction() as cx:
+    return await panel_read(_read_drafts)
+
+
+def _read_drafts():
+    with closing(connect()) as cx:
+        cx.execute("PRAGMA query_only=ON")
+        cx.execute("BEGIN")
         return _snapshot(cx)[2]
 
 

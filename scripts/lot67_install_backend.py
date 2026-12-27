@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 
-FILES = {'apk_release.py', 'admin_ops.py', 'models.py', 'resellers.py', 'reseller_purchases.py', 'main.py', 'db.py', 'request_protection.py', 'services.py', 'reseller_access.py', 'reseller_panel.py', 'suggestions.py', 'admin_panel.py', 'vpn_profiles.py', 'vpn_drafts.py'}
+FILES = {'apk_release.py', 'admin_ops.py', 'models.py', 'resellers.py', 'reseller_quotas.py', 'pricing.py', 'support_config.py', 'reseller_purchases.py', 'main.py', 'db.py', 'request_protection.py', 'services.py', 'reseller_access.py', 'reseller_panel.py', 'suggestions.py', 'admin_panel.py', 'vpn_profiles.py', 'vpn_drafts.py'}
 ROOT = Path('/opt/Barka-Tunnel/backend')
 
 
@@ -121,6 +121,9 @@ with TestClient(app) as c:
         ('health','/health','ok'), ('catalog','/v1/vpn/catalog',None),
         ('announcements','/v1/announcements','messages'),
         ('pricing','/v1/pricing','subscription_payments_enabled'),
+        ('admin','/v1/admin/session','authenticated'),
+        ('admin','/v1/admin/suggestions?limit=1','unread'),
+        ('admin','/v1/admin/support/config','whatsapp_number'),
         ('admin','/v1/admin/stats','devices')]:
         print('BARKA_STEP ' + step, flush=True)
         headers = {'X-Admin-Token':os.environ['ADMIN_TOKEN']} if step=='admin' else {}
@@ -209,10 +212,12 @@ def restart(root, expected=None):
     check = """from app.config import settings
 import http.client, json
 conn = http.client.HTTPConnection('127.0.0.1', 8085, timeout=10)
-conn.request('GET', '/v1/admin/stats', headers={'X-Admin-Token': settings.admin_token})
-res = conn.getresponse()
-if res.status != 200 or 'devices' not in json.loads(res.read()):
-    raise SystemExit(1)
+for path, key in [('/v1/admin/session','authenticated'), ('/v1/admin/stats','devices'),
+                  ('/v1/admin/suggestions?limit=1','unread')]:
+    conn.request('GET', path, headers={'X-Admin-Token': settings.admin_token})
+    res = conn.getresponse()
+    if res.status != 200 or key not in json.loads(res.read()):
+        raise SystemExit(1)
 conn.close()
 """
     run('docker','exec','barka-backend','python','-c',check,root=root)

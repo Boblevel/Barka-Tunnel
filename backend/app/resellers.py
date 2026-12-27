@@ -581,6 +581,18 @@ def adjust_reseller_quota(reseller_id: int, *, limit: int | None = None, reset: 
 
 
 def reseller_quota(reseller_id: int) -> dict:
+    cx = connect()
+    try:
+        cx.execute("PRAGMA query_only=ON")
+        cx.execute("BEGIN")
+        account = cx.execute("SELECT * FROM reseller_accounts WHERE id=?", (reseller_id,)).fetchone()
+        if not account:
+            raise ValueError("Sous-panel introuvable.")
+        return reseller_quotas.summary(cx, account, now_ts(), read_only=True)
+    except reseller_quotas.QuotaUpdateRequired:
+        pass
+    finally:
+        cx.close()
     with transaction() as cx:
         account = cx.execute("SELECT * FROM reseller_accounts WHERE id=?", (reseller_id,)).fetchone()
         if not account:

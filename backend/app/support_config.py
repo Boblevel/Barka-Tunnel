@@ -3,7 +3,9 @@ import time
 from typing import Literal
 from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, Field
-from .db import transaction
+from contextlib import closing
+from .db import connect, transaction
+from .request_protection import panel_admin, panel_read
 from .security import require_admin
 router = APIRouter()
 class SupportConfig(BaseModel):
@@ -13,7 +15,22 @@ class SupportConfig(BaseModel):
 def get_support(response: Response):
     response.headers['Cache-Control'] = 'no-store'
     with transaction() as cx:
-        row = cx.execute("SELECT value FROM admin_state WHERE key='support_whatsapp'").fetchone()
+        return _support_config(cx)
+
+
+@router.get('/v1/admin/support/config', dependencies=[Depends(panel_admin)])
+async def panel_support(response: Response):
+    response.headers['Cache-Control'] = 'no-store'
+    return await panel_read(_read_panel_support)
+
+
+def _read_panel_support():
+    with closing(connect()) as cx:
+        return _support_config(cx)
+
+
+def _support_config(cx):
+    row = cx.execute("SELECT value FROM admin_state WHERE key='support_whatsapp'").fetchone()
     return SupportConfig(whatsapp_number=row['value'] if row else '19852212404')
 @router.put('/v1/admin/support/config', dependencies=[Depends(require_admin)])
 def set_support(body: SupportConfig, response: Response):
